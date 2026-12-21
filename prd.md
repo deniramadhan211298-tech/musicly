@@ -81,14 +81,14 @@ Tidak menggunakan karakter underscore (`_`) pada penamaan store utama sesuai sta
 
 - **Status Arsitektur & Lingkungan Aktif:** Aplikasi **Musicly** telah selesai dibangun penuh (React 18 + Vite 6 + Tailwind CSS v3 + Vercel Serverless Proxy `/api/search.js` & `/api/stream.js` + IndexedDB + LocalStorage + PWA lengkap untuk iOS Safari).
 - **Skema Penyimpanan Aktif:** IndexedDB `musicly_db` (stores: `playlists`, `likedSongs`, `history`, `searchCache`, `streamCache`) + LocalStorage `musicly_state_v1` (volume, mute, shuffle, repeat, lastTrack, queue, queueIndex, sidebarCollapsed).
-- **Logika Audio & Fallback Aktif (Hybrid Dual-Engine):**
-  1. **Engine 1 — HTML5 `<audio playsInline>` (Audius `Full MP3 • BG`):** 100% bebas iklan, durasi penuh, synchronous fast-path di gesture klik/tap, dan mendukung background playback di iPhone saat layar dikunci (`navigator.mediaSession`).
-  2. **Engine 2 — Official YouTube Exact Player (`YouTubeEngine.jsx`, `youtube-nocookie.com`):** Untuk seluruh versi katalog YouTube (`piped`/`invidious`/`youtube`), memutar **`videoId` yang 100% EXACT sama** dengan versi, artis, & durasi asli yang diklik pengguna (tanpa pernah salah fallback ke artis lain!). Dock mini player dapat diperbesar/diperkecil dari tombol `Tv2` di Bottom Player Bar.
-  3. Kedua engine saling mengunci otomatis (`stopHtml5()` / `stopYouTube()`) sehingga tidak pernah berputar bersamaan; volume, mute, seekbar, play/pause, next/prev, shuffle, repeat, dan antrean tersinkron penuh di `PlayerBar` & `NowPlayingSheet`.
-  4. `PlaybackProgressContext` terpisah + `React.memo` + `Promise.any` parallel racing + `AbortController` + `0 ms` memory cache peek.
-  5. Service Worker `public/sw.js` (`musicly-shell-v3`) hanya meng-cache app shell statis dan melewati request audio/range/API.
+- **Logika Audio & Fallback Aktif (Hybrid Dual-Engine v4):**
+  1. **Zero 30s Preview Policy:** Seluruh pemanggilan iTunes preview 30 detik telah dihapus total. Filter ketat `duration >= 45 detik` diterapkan di `api/search.js`, `musicApi.js`, dan pembersihan cache lokal.
+  2. **Engine 1 — HTML5 `<audio playsInline>` (Audius `Full MP3 • BG`):** 100% bebas iklan, durasi penuh, synchronous fast-path, guard anti-berhenti (`onStalled` recovery + `visibilitychange` auto-resume), dan background playback penuh saat layar iPhone dikunci (`navigator.mediaSession`).
+  3. **Engine 2 — Frameless Exact Full Player (`YouTubeEngine.jsx`, `controls=0&iv_load_policy=3`):** Tidak lagi memakai kotak popup pojok kanan bawah. Dipasang rapi tanpa reload di **Panel Kanan Spotify "Sedang Diputar"** (`NowPlayingPanel.jsx` desktop), di area artwork **Full-Screen `NowPlayingSheet`** (mobile), atau sebagai thumbnail mini rapi di dalam Mini Player saat ditutup.
+  4. **Mobile iOS Edge Swipe-Back (`useSwipeNavigation.js`):** Geser jari dari tepi kiri ke kanan = kembali ke halaman sebelumnya / tutup overlay aktif (dengan indikator panah floating halus & anti-bentrok slider/scroll horizontal), ditambah swipe-down untuk menutup `NowPlayingSheet`.
+  5. Service Worker `public/sw.js` (`musicly-shell-v4`) hanya meng-cache app shell statis dan melewati request audio/range/API.
 - **Domain Produksi Aktif:** `https://musicly-pro.vercel.app` (alias cadangan: `https://musicly-tau.vercel.app`), GitHub: `https://github.com/deniramadhan211298-tech/musicly`.
 - **Log Pembaruan Resmi:**
-  - `2026-12-21`: Revisi **Hybrid Dual-Engine (`YouTube Exact` + `Full MP3 • BG`)** diterapkan — bebas pilih versi lagu persis YouTube dengan durasi asli tanpa pernah tertukar ke artis lain, plus cache `musicly-shell-v3`.
-  - `2026-12-21`: Revisi performa & Full-Track Fix diterapkan (parallel Audius racing, split progress context, instant play fast-path).
-  - `2026-12-21`: Implementasi penuh Musicly selesai dan deploy produksi pertama ke Vercel Hobby Free.
+  - `2026-12-21`: Revisi v4 diterapkan (Spotify Right Now Playing Panel, hapus popup YouTube, hapus total preview 30s, iOS edge swipe-back + swipe-down sheet, anti-stop audio guards, cache `musicly-shell-v4`).
+  - `2026-12-21`: Revisi Hybrid Dual-Engine (`Exact` + `Full MP3 • BG`) diterapkan.
+  - `2026-12-21`: Implementasi penuh Musicly & deploy produksi ke Vercel Hobby Free.

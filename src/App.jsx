@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import {
   AddToPlaylistModal,
@@ -6,6 +7,7 @@ import {
   InstallGuideModal,
   PlaylistFormModal,
 } from './components/Modals';
+import { NowPlayingPanel } from './components/NowPlayingPanel';
 import { NowPlayingSheet } from './components/NowPlayingSheet';
 import { PlayerBar } from './components/PlayerBar';
 import { QueueDrawer } from './components/QueueDrawer';
@@ -14,6 +16,7 @@ import { TopBar } from './components/TopBar';
 import { LibraryProvider, useLibrary } from './context/LibraryContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { ToastProvider, useToast } from './context/ToastContext';
+import { useSwipeNavigation } from './hooks/useSwipeNavigation';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
@@ -30,9 +33,14 @@ function AppShell() {
     addTrackToPlaylist,
     clearHistory,
   } = useLibrary();
-  const { currentTrack } = usePlayer();
+  const {
+    currentTrack,
+    isNowPlayingOpen,
+    setIsNowPlayingOpen,
+    isQueueOpen,
+    setIsQueueOpen,
+  } = usePlayer();
 
-  // Navigation stack for Spotify-like back/forward buttons
   const initialTab = (() => {
     const param = new URLSearchParams(window.location.search).get('tab');
     return ['home', 'search', 'library', 'history'].includes(param) ? param : 'home';
@@ -49,13 +57,11 @@ function AppShell() {
     return typeof saved.sidebarCollapsed === 'boolean' ? saved.sidebarCollapsed : true;
   });
 
-  // Modals state
-  const [playlistModal, setPlaylistModal] = useState(null); // null | { mode: 'create' | 'edit', playlist? }
+  const [playlistModal, setPlaylistModal] = useState(null);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState(null);
-  const [confirmState, setConfirmState] = useState(null); // { title, message, onConfirm }
+  const [confirmState, setConfirmState] = useState(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
 
-  // Android/Desktop beforeinstallprompt event
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   useEffect(() => {
     const handler = (e) => {
@@ -87,7 +93,25 @@ function AppShell() {
     setNavIndex(nextStack.length - 1);
   };
 
+  const canGoBack =
+    Boolean(selectedPlaylistId) ||
+    isNowPlayingOpen ||
+    isQueueOpen ||
+    navIndex > 0;
+
   const goBack = () => {
+    if (isNowPlayingOpen) {
+      setIsNowPlayingOpen(false);
+      return;
+    }
+    if (isQueueOpen) {
+      setIsQueueOpen(false);
+      return;
+    }
+    if (activeTab === 'library' && selectedPlaylistId) {
+      setSelectedPlaylistId(null);
+      return;
+    }
     if (navIndex > 0) {
       setNavIndex(navIndex - 1);
       setSelectedPlaylistId(null);
@@ -100,6 +124,13 @@ function AppShell() {
       setSelectedPlaylistId(null);
     }
   };
+
+  // Standard iOS edge swipe right from left edge = Back!
+  const { dragProgress } = useSwipeNavigation({
+    enabled: true,
+    canGoBack,
+    onBack: goBack,
+  });
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
@@ -122,10 +153,32 @@ function AppShell() {
         className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-emerald-500/[0.08] via-cyan-500/[0.03] to-transparent"
       />
 
+      {/* iOS Swipe-Back Floating Visual Indicator */}
+      {dragProgress > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed left-0 top-1/2 z-[85] -translate-y-1/2 transition-transform duration-75 md:hidden"
+          style={{
+            transform: `translate(${Math.round(dragProgress * 28)}px, -50%) scale(${0.7 + dragProgress * 0.3})`,
+            opacity: Math.min(1, dragProgress * 1.4),
+          }}
+        >
+          <span
+            className={`flex h-11 w-11 items-center justify-center rounded-full shadow-xl backdrop-blur-xl transition-colors ${
+              dragProgress >= 1
+                ? 'bg-accent text-[#062018]'
+                : 'border border-white/15 bg-[#151b26]/90 text-ink-primary'
+            }`}
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </span>
+        </div>
+      )}
+
       <TopBar
         activeTab={activeTab}
         onNavigate={navigate}
-        canGoBack={navIndex > 0}
+        canGoBack={canGoBack}
         canGoForward={navIndex < navStack.length - 1}
         onGoBack={goBack}
         onGoForward={goForward}
@@ -136,7 +189,7 @@ function AppShell() {
         onInstallClick={handleInstallClick}
       />
 
-      {/* Middle Area: Sidebar + Scrollable Main Content */}
+      {/* Middle Area: Left Sidebar + Scrollable Main Content + Spotify Right Now Playing Panel */}
       <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
           activeTab={activeTab}
@@ -156,7 +209,7 @@ function AppShell() {
               : 'pb-[calc(88px+env(safe-area-inset-bottom))]'
           }`}
         >
-          <div className="mx-auto w-full max-w-[1440px]">
+          <div className="mx-auto w-full max-w-[1380px]">
             {activeTab === 'home' && <HomePage onAddToPlaylist={setAddToPlaylistTrack} />}
             {activeTab === 'search' && (
               <SearchPage
@@ -199,19 +252,16 @@ function AppShell() {
             )}
           </div>
         </main>
+
+        {/* Spotify-style Desktop Right "Now Playing View" Panel */}
+        <NowPlayingPanel onAddToPlaylist={setAddToPlaylistTrack} />
       </div>
 
-      {/* Persistent Player Bar (Desktop Fixed Bottom + Mobile Floating Mini Player) */}
       <PlayerBar onAddToPlaylist={setAddToPlaylistTrack} />
-
-      {/* Mobile Bottom Navigation */}
       <BottomNav activeTab={activeTab} onNavigate={navigate} />
-
-      {/* Overlays & Drawers */}
       <NowPlayingSheet onAddToPlaylist={setAddToPlaylistTrack} />
       <QueueDrawer />
 
-      {/* Custom Modals */}
       {playlistModal && (
         <PlaylistFormModal
           initial={playlistModal.mode === 'edit' ? playlistModal.playlist : null}

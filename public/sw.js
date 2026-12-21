@@ -1,5 +1,5 @@
 /* Musicly Service Worker — Safe Static Shell Cache (Bypass Audio Streams & API) */
-const CACHE_NAME = 'musicly-shell-v3';
+const CACHE_NAME = 'musicly-shell-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

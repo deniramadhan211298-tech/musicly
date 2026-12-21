@@ -31,7 +31,7 @@ export const API_ENDPOINTS = {
     'https://invidious.nerdvpn.de',
     'https://yt.artemislena.eu',
   ],
-  itunesSearch: 'https://itunes.apple.com/search',
+  itunesSearch: '', // Disabled: Musicly strictly serves full-length songs only (no 30s previews)
 };
 
 export const HOME_CATEGORIES = [

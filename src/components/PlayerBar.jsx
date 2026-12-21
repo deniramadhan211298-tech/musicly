@@ -5,6 +5,7 @@ import {
   ListPlus,
   Loader2,
   Maximize2,
+  PanelRightOpen,
   Pause,
   Play,
   RefreshCw,
@@ -13,7 +14,6 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Tv2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -29,9 +29,8 @@ export function PlayerBar({ onAddToPlaylist }) {
     isPlaying,
     isLoading,
     engineMode,
-    ytActive,
-    ytMinimized,
-    toggleYtMinimized,
+    isNowPlayingPanelOpen,
+    setIsNowPlayingPanelOpen,
     volume,
     isMuted,
     shuffle,
@@ -78,12 +77,16 @@ export function PlayerBar({ onAddToPlaylist }) {
                 onClick={() => setIsNowPlayingOpen(true)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
               >
-                <Artwork
-                  src={currentTrack.thumbnail}
-                  alt={currentTrack.title}
-                  className="h-11 w-11 rounded-xl shadow-md"
-                  iconSize="h-5 w-5"
-                />
+                {engineMode === 'youtube' ? (
+                  <div className="h-11 w-11 shrink-0 rounded-xl bg-[#070a12]" aria-hidden="true" />
+                ) : (
+                  <Artwork
+                    src={currentTrack.thumbnail}
+                    alt={currentTrack.title}
+                    className="h-11 w-11 rounded-xl shadow-md"
+                    iconSize="h-5 w-5"
+                  />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-ink-primary">
                     {currentTrack.title}
@@ -296,19 +299,20 @@ export function PlayerBar({ onAddToPlaylist }) {
           </div>
         </div>
 
-        {/* Right: Utility Controls (Video toggle, Reload Stream, Queue, Volume, Fullscreen) */}
+        {/* Right: Utility Controls (Now Playing Panel, Reload Stream, Queue, Volume, Fullscreen) */}
         <div className="flex items-center justify-end gap-2">
-          {engineMode === 'youtube' && ytActive && (
+          {currentTrack && (
             <button
               type="button"
-              onClick={toggleYtMinimized}
-              title={ytMinimized ? 'Perbesar video YouTube' : 'Perkecil video YouTube'}
-              aria-label={ytMinimized ? 'Perbesar video YouTube' : 'Perkecil video YouTube'}
+              onClick={() => setIsNowPlayingPanelOpen(!isNowPlayingPanelOpen)}
+              title="Tampilkan / sembunyikan panel Sedang Diputar"
+              aria-label="Panel Sedang Diputar"
+              aria-pressed={isNowPlayingPanelOpen}
               className={`flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                !ytMinimized ? 'bg-cyan-500/20 text-cyan-300' : 'text-ink-muted hover:text-cyan-300'
+                isNowPlayingPanelOpen ? 'bg-accent/15 text-accent' : 'text-ink-muted hover:text-ink-primary'
               }`}
             >
-              <Tv2 className="h-4 w-4" aria-hidden="true" />
+              <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
           {currentTrack && (

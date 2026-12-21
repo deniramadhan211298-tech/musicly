@@ -1,5 +1,4 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Tv2, X } from 'lucide-react';
 
 let ytApiPromise = null;
 
@@ -27,8 +26,16 @@ function loadYouTubeIframeApi() {
   return ytApiPromise;
 }
 
+/**
+ * Clean frameless YouTube Exact engine docked smoothly inside:
+ * 1) Desktop Spotify Right "Now Playing" Panel (when panel is open & sheet closed)
+ * 2) Full-screen Spotify NowPlayingSheet (when sheet is open)
+ * 3) Clean rounded mini artwork slot on bottom-left of Mobile Mini Player (when collapsed)
+ *
+ * ZERO cramped corner popup, ZERO YouTube red seekbar clutter, ZERO CC button!
+ */
 export const YouTubeEngine = forwardRef(function YouTubeEngine(
-  { active, track, visible, minimized, onToggleMinimized, onClose, onStateChange, onError },
+  { active, track, isSheetOpen, isPanelOpen, onStateChange, onError, onOpenSheet },
   ref
 ) {
   const containerRef = useRef(null);
@@ -59,7 +66,10 @@ export const YouTubeEngine = forwardRef(function YouTubeEngine(
           playerVars: {
             autoplay: 1,
             playsinline: 1,
-            controls: 1,
+            controls: 0, // Clean Spotify-style: Musicly Bottom Player Bar controls playback!
+            iv_load_policy: 3, // No annotations / cards
+            disablekb: 1,
+            fs: 0,
             rel: 0,
             modestbranding: 1,
             enablejsapi: 1,
@@ -180,60 +190,38 @@ export const YouTubeEngine = forwardRef(function YouTubeEngine(
 
   if (!active) return null;
 
-  // Keep player mounted and visible (NOT display:none) so YouTube & iOS Safari never throttle playback!
-  const isCompactCorner = !visible || minimized;
+  // Seamless CSS positioning — NEVER unmounts the iframe so playback NEVER stops across tabs!
+  let placementClass = '';
+  if (isSheetOpen) {
+    // Centered inside the Full-Screen Spotify NowPlayingSheet artwork zone
+    placementClass =
+      'fixed z-[75] left-1/2 top-[calc(env(safe-area-inset-top)+104px)] -translate-x-1/2 w-[min(calc(100vw-48px),400px)] aspect-video rounded-2xl shadow-2xl ring-1 ring-white/15';
+  } else if (isPanelOpen) {
+    // Pixel-aligned at top of Desktop Spotify Right Panel; on mobile sits cleanly inside Mini Player thumbnail slot
+    placementClass =
+      'fixed z-[46] left-[19px] bottom-[calc(80px+env(safe-area-inset-bottom))] h-[44px] w-[44px] rounded-xl md:left-auto md:bottom-auto md:right-6 md:top-[128px] md:h-auto md:w-[272px] xl:w-[308px] md:aspect-video md:rounded-2xl md:shadow-xl md:ring-1 md:ring-white/10';
+  } else {
+    // Panel collapsed -> clean compact thumbnail inside Mini Player (mobile) / unobtrusive mini badge (desktop)
+    placementClass =
+      'fixed z-[46] left-[19px] bottom-[calc(80px+env(safe-area-inset-bottom))] h-[44px] w-[44px] rounded-xl md:left-auto md:right-5 md:bottom-[98px] md:h-[58px] md:w-[104px] md:rounded-xl md:shadow-lg md:ring-1 md:ring-white/10';
+  }
 
   return (
     <div
-      className={`fixed z-[52] overflow-hidden rounded-2xl border border-white/15 bg-[#0f1522]/95 shadow-2xl backdrop-blur-xl transition-all duration-200 ${
-        isCompactCorner
-          ? 'bottom-[calc(142px+env(safe-area-inset-bottom))] right-3 w-[168px] md:bottom-[98px] md:right-4 md:w-[220px]'
-          : 'bottom-[calc(142px+env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:w-[340px] md:bottom-[98px] md:right-5 md:w-[360px]'
-      }`}
+      className={`overflow-hidden bg-[#0b0f19] transition-all duration-300 ease-out ${placementClass}`}
+      onClick={() => {
+        if (!isSheetOpen && window.innerWidth < 768) {
+          onOpenSheet?.();
+        }
+      }}
     >
-      {/* Slim Header Bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#151b26]/90 px-2.5 py-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Tv2 className="h-3.5 w-3.5 shrink-0 text-cyan-300" aria-hidden="true" />
-          <span className="truncate text-[11px] font-semibold text-ink-primary">
-            {track?.title || 'YouTube Exact'}
-          </span>
+      {apiError ? (
+        <div className="flex h-full w-full items-center justify-center p-2 text-center text-[10px] text-rose-300">
+          Error
         </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={onToggleMinimized}
-            aria-label={isCompactCorner ? 'Perbesar pemutar' : 'Perkecil pemutar'}
-            className="flex h-6 w-6 items-center justify-center rounded-md text-ink-muted transition hover:bg-white/10 hover:text-ink-primary"
-          >
-            {isCompactCorner ? (
-              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Hentikan & tutup pemutar YouTube"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-ink-muted transition hover:bg-rose-500/20 hover:text-rose-300"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {/* Actual YouTube IFrame container */}
-      <div className="relative aspect-video w-full bg-black">
-        {apiError ? (
-          <div className="flex h-full items-center justify-center p-2 text-center text-[11px] text-rose-300">
-            Gagal memuat YouTube Player. Periksa koneksi / ad-blocker.
-          </div>
-        ) : (
-          <div ref={containerRef} className="h-full w-full" />
-        )}
-      </div>
+      ) : (
+        <div ref={containerRef} className="h-full w-full" />
+      )}
     </div>
   );
 });

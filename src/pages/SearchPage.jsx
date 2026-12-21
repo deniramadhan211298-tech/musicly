@@ -9,7 +9,7 @@ import { getTrackKey } from '../utils/format';
 
 const SOURCE_MODES = [
   { id: 'hybrid', label: 'Semua (Terbaik)' },
-  { id: 'piped', label: 'YouTube Exact (Bebas Versi)' },
+  { id: 'piped', label: 'Exact • Full Versi' },
   { id: 'audius', label: 'Full MP3 (BG iPhone)' },
 ];
 
@@ -168,8 +168,8 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
           <span className="inline-flex items-center gap-1.5">
             <Tv2 className="h-3 w-3 text-cyan-300" aria-hidden="true" />
             <span>
-              <strong className="text-ink-secondary">YouTube Exact:</strong> 100% cocok versi,
-              artis & durasi asli
+              <strong className="text-ink-secondary">Exact • Full:</strong> 100% cocok versi,
+              artis & durasi penuh (tanpa preview 30s)
             </span>
           </span>
         </div>
@@ -276,8 +276,8 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
           </p>
           <p className="mt-1 text-xs text-ink-muted">
             {bgOnly
-              ? 'Matikan filter Hanya BG iPhone untuk menampilkan semua versi YouTube Exact.'
-              : 'Coba kata kunci lain atau pilih tab YouTube Exact (Bebas Versi).'}
+              ? 'Matikan filter Hanya BG iPhone untuk menampilkan semua versi Exact • Full.'
+              : 'Coba kata kunci lain atau pilih tab Exact • Full Versi.'}
           </p>
           {bgOnly && (
             <button

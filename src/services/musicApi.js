@@ -4,6 +4,7 @@ import { storage } from './storage';
 
 let proxyStatus = 'unknown'; // 'unknown' | 'available' | 'unavailable'
 const memorySearchCache = new Map();
+const MIN_FULL_DURATION_SEC = 45; // Strict full-track filter — ZERO 30-second previews!
 
 function withTimeout(ms = 3800, externalSignal = null) {
   const controller = new AbortController();
@@ -29,18 +30,22 @@ function extractVideoId(url = '') {
 
 function normalizeAudiusTrack(item, host) {
   if (!item || !item.id) return null;
+  const duration = Number(item.duration) || 0;
+  if (duration < MIN_FULL_DURATION_SEC) return null;
+
   const artwork =
     item.artwork?.['480x480'] ||
     item.artwork?.['1000x1000'] ||
     item.artwork?.['150x150'] ||
     '';
+
   return {
     id: String(item.id),
     source: 'audius',
     title: item.title || 'Untitled',
     artist: item.user?.name || item.user?.handle || 'Unknown Artist',
     album: item.genre || 'Audius',
-    duration: Number(item.duration) || 0,
+    duration,
     thumbnail: artwork,
     streamUrl: `${host}/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=${APP_CONFIG.appNameParam}`,
     streamType: 'audio/mpeg',
@@ -65,7 +70,17 @@ function pickBestAudioStream(streams = []) {
   return [...valid].sort((a, b) => score(b) - score(a))[0];
 }
 
-// Race all healthy Audius hosts in parallel -> returns fastest response!
+// Filter out any legacy cached 30s iTunes previews
+function filterFullTracksOnly(tracks = []) {
+  return tracks.filter(
+    (t) =>
+      t &&
+      t.id &&
+      t.source !== 'itunes' &&
+      (Number(t.duration) || 0) >= MIN_FULL_DURATION_SEC
+  );
+}
+
 async function fetchAudiusTrendingFast(limit = 24, externalSignal = null) {
   const tasks = API_ENDPOINTS.audiusHosts.map(async (host) => {
     const t = withTimeout(4500, externalSignal);
@@ -77,7 +92,7 @@ async function fetchAudiusTrendingFast(limit = 24, externalSignal = null) {
       const json = await res.json();
       const tracks = (json.data || [])
         .map((item) => normalizeAudiusTrack(item, host))
-        .filter((tr) => tr && tr.duration >= 35);
+        .filter(Boolean);
       if (tracks.length === 0) throw new Error('EMPTY');
       return { tracks, instance: host };
     } catch (err) {
@@ -104,7 +119,7 @@ async function fetchAudiusSearchFast(query, limit = 24, externalSignal = null) {
       const json = await res.json();
       const tracks = (json.data || [])
         .map((item) => normalizeAudiusTrack(item, host))
-        .filter((tr) => tr && tr.duration >= 35);
+        .filter(Boolean);
       if (tracks.length === 0) throw new Error('EMPTY');
       return { tracks, instance: host };
     } catch (err) {
@@ -120,9 +135,9 @@ async function fetchAudiusSearchFast(query, limit = 24, externalSignal = null) {
   }
 }
 
-async function fetchPipedSearchDirect(query, limit = 10, externalSignal = null) {
+async function fetchPipedSearchDirect(query, limit = 14, externalSignal = null) {
   const tasks = API_ENDPOINTS.pipedInstances.slice(0, 3).map(async (host) => {
-    const t = withTimeout(2800, externalSignal);
+    const t = withTimeout(3000, externalSignal);
     try {
       const url = `${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`;
       const res = await fetch(url, { signal: t.signal });
@@ -130,7 +145,13 @@ async function fetchPipedSearchDirect(query, limit = 10, externalSignal = null) 
       if (!res.ok) throw new Error('HTTP_' + res.status);
       const json = await res.json();
       const tracks = (json.items || [])
-        .filter((item) => item && item.url && item.type === 'stream')
+        .filter(
+          (item) =>
+            item &&
+            item.url &&
+            item.type === 'stream' &&
+            (Number(item.duration) || 0) >= MIN_FULL_DURATION_SEC
+        )
         .map((item) => {
           const videoId = extractVideoId(item.url);
           if (!videoId) return null;
@@ -164,38 +185,9 @@ async function fetchPipedSearchDirect(query, limit = 10, externalSignal = null) 
   }
 }
 
-async function fetchItunesSearch(query, limit = 12, externalSignal = null) {
-  const t = withTimeout(3800, externalSignal);
-  try {
-    const url = `${API_ENDPOINTS.itunesSearch}?term=${encodeURIComponent(query)}&entity=song&limit=${limit}`;
-    const res = await fetch(url, { signal: t.signal });
-    t.clear();
-    if (!res.ok) return { tracks: [], instance: null };
-    const json = await res.json();
-    const tracks = (json.results || [])
-      .filter((item) => item && item.trackId && item.previewUrl)
-      .map((item) => ({
-        id: String(item.trackId),
-        source: 'itunes',
-        title: item.trackName || 'Untitled',
-        artist: item.artistName || 'Unknown Artist',
-        album: item.collectionName || 'Preview 30s',
-        duration: 30,
-        thumbnail: (item.artworkUrl100 || '').replace('100x100', '480x480'),
-        streamUrl: item.previewUrl,
-        streamType: 'audio/mp4',
-        sourceInstance: 'https://itunes.apple.com',
-      }));
-    return { tracks, instance: tracks.length > 0 ? 'https://itunes.apple.com' : null };
-  } catch {
-    t.clear();
-    return { tracks: [], instance: null };
-  }
-}
-
 async function tryProxySearch(query, mode, limit, externalSignal = null) {
   if (proxyStatus === 'unavailable') return null;
-  const t = withTimeout(4000, externalSignal);
+  const t = withTimeout(4200, externalSignal);
   try {
     const url = `${API_ENDPOINTS.proxySearch}?q=${encodeURIComponent(query)}&mode=${mode}&limit=${limit}`;
     const res = await fetch(url, { signal: t.signal });
@@ -210,7 +202,7 @@ async function tryProxySearch(query, mode, limit, externalSignal = null) {
     proxyStatus = 'available';
     const json = await res.json();
     if (Array.isArray(json.tracks) && json.tracks.length > 0) {
-      return json.tracks;
+      return filterFullTracksOnly(json.tracks);
     }
     return null;
   } catch {
@@ -219,28 +211,31 @@ async function tryProxySearch(query, mode, limit, externalSignal = null) {
   }
 }
 
-// Synchronous memory cache peek so SearchPage renders in 0ms without flashing a skeleton
 export function peekSearchCache(rawQuery, mode = 'hybrid') {
   const q = normalizeQuery(rawQuery);
   if (!q) return null;
-  return memorySearchCache.get(`search:${mode}:${q}`) || null;
+  const cached = memorySearchCache.get(`search:${mode}:${q}`);
+  return cached ? filterFullTracksOnly(cached) : null;
 }
 
 export function peekHomeCache(categoryId = 'all') {
-  return memorySearchCache.get(`home:${categoryId}`) || null;
+  const cached = memorySearchCache.get(`home:${categoryId}`);
+  return cached ? filterFullTracksOnly(cached) : null;
 }
 
 export async function getHomeFeed(categoryId = 'all', categoryQuery = '', forceRefresh = false) {
   const cacheKey = `home:${categoryId}`;
   if (!forceRefresh && memorySearchCache.has(cacheKey)) {
-    return { tracks: memorySearchCache.get(cacheKey), fromCache: true };
+    const clean = filterFullTracksOnly(memorySearchCache.get(cacheKey));
+    if (clean.length > 0) return { tracks: clean, fromCache: true };
   }
 
   if (!forceRefresh) {
     const persisted = await storage.getSearchCache(cacheKey);
-    if (persisted?.results?.length > 0) {
-      memorySearchCache.set(cacheKey, persisted.results);
-      return { tracks: persisted.results, fromCache: true };
+    const clean = filterFullTracksOnly(persisted?.results || []);
+    if (clean.length > 0) {
+      memorySearchCache.set(cacheKey, clean);
+      return { tracks: clean, fromCache: true };
     }
   }
 
@@ -249,13 +244,7 @@ export async function getHomeFeed(categoryId = 'all', categoryQuery = '', forceR
       ? await fetchAudiusTrendingFast(24)
       : await fetchAudiusSearchFast(categoryQuery, 24);
 
-  let tracks = res.tracks;
-  if (tracks.length === 0) {
-    const itunes = await fetchItunesSearch(categoryQuery || 'top hits', 16);
-    tracks = itunes.tracks;
-  }
-
-  const deduped = deduplicateTracks(tracks);
+  const deduped = deduplicateTracks(filterFullTracksOnly(res.tracks));
   if (deduped.length > 0) {
     memorySearchCache.set(cacheKey, deduped);
     storage.setSearchCache(cacheKey, {
@@ -277,21 +266,24 @@ export async function smartSearch(
 
   const cacheKey = `search:${mode}:${q}`;
   if (!forceRefresh && memorySearchCache.has(cacheKey)) {
-    return { tracks: memorySearchCache.get(cacheKey), fromCache: true, source: 'memory' };
+    const clean = filterFullTracksOnly(memorySearchCache.get(cacheKey));
+    if (clean.length > 0) {
+      return { tracks: clean, fromCache: true, source: 'memory' };
+    }
   }
 
   if (!forceRefresh) {
     const persisted = await storage.getSearchCache(cacheKey);
-    if (persisted?.results?.length > 0) {
-      memorySearchCache.set(cacheKey, persisted.results);
-      return { tracks: persisted.results, fromCache: true, source: 'indexeddb' };
+    const clean = filterFullTracksOnly(persisted?.results || []);
+    if (clean.length > 0) {
+      memorySearchCache.set(cacheKey, clean);
+      return { tracks: clean, fromCache: true, source: 'indexeddb' };
     }
   }
 
   let tracks = [];
 
   if (mode === 'audius') {
-    // Fastest path: direct parallel Audius host racing (skips serverless cold start!)
     const res = await fetchAudiusSearchFast(q, limit, signal);
     tracks = res.tracks;
   } else if (mode === 'piped') {
@@ -303,9 +295,8 @@ export async function smartSearch(
       tracks = direct.tracks;
     }
   } else {
-    // Hybrid Full-Track First: race direct Audius (instant!) + proxy hybrid simultaneously!
     const [audiusDirect, proxyTracks] = await Promise.all([
-      fetchAudiusSearchFast(q, Math.max(20, limit), signal),
+      fetchAudiusSearchFast(q, Math.max(16, limit), signal),
       tryProxySearch(q, 'hybrid', limit, signal),
     ]);
 
@@ -313,19 +304,13 @@ export async function smartSearch(
       ...audiusDirect.tracks,
       ...(proxyTracks || []).filter((t) => t.source === 'audius'),
     ];
-    const altTracks = (proxyTracks || []).filter((t) => t.source !== 'audius');
+    const ytTracks = (proxyTracks || []).filter((t) => t.source !== 'audius');
 
-    // FULL MP3 (Audius) always strictly FIRST, alternative servers AFTER!
-    tracks = [...audiusTracks, ...altTracks];
+    tracks = [...audiusTracks, ...ytTracks];
   }
 
-  // Only fall back to iTunes 30s preview when zero full tracks exist
-  if (tracks.length === 0 && !signal?.aborted) {
-    const itunesRes = await fetchItunesSearch(q, 12, signal);
-    tracks = itunesRes.tracks;
-  }
-
-  const deduped = deduplicateTracks(tracks);
+  // STRICT FULL TRACKS ONLY — zero 30s previews!
+  const deduped = deduplicateTracks(filterFullTracksOnly(tracks));
   if (deduped.length > 0 && !signal?.aborted) {
     memorySearchCache.set(cacheKey, deduped);
     storage.setSearchCache(cacheKey, {
@@ -343,10 +328,9 @@ export async function smartSearch(
 }
 
 export async function resolveStreamUrl(track, { forceRefresh = false } = {}) {
-  if (!track || !track.id) return null;
+  if (!track || !track.id || track.source === 'itunes') return null;
   const key = getTrackKey(track);
 
-  // Audius & iTunes direct stream URLs support native HTTP 206 range requests for iOS Safari
   if (track.source === 'audius') {
     const host = track.sourceInstance || API_ENDPOINTS.audiusHosts[0];
     if (forceRefresh) {
@@ -367,14 +351,6 @@ export async function resolveStreamUrl(track, { forceRefresh = false } = {}) {
     };
   }
 
-  if (track.source === 'itunes' && track.streamUrl) {
-    return {
-      streamUrl: track.streamUrl,
-      mimeType: 'audio/mp4',
-      sourceInstance: 'https://itunes.apple.com',
-    };
-  }
-
   if (!forceRefresh) {
     const cached = await storage.getStreamCache(key);
     if (cached?.streamUrl) return cached;
@@ -382,7 +358,6 @@ export async function resolveStreamUrl(track, { forceRefresh = false } = {}) {
     await storage.deleteStreamCache(key);
   }
 
-  // Try serverless proxy first (fast timeout so fallback to Full MP3 Audius happens quickly!)
   if (proxyStatus !== 'unavailable') {
     const t = withTimeout(3800);
     try {
@@ -405,7 +380,6 @@ export async function resolveStreamUrl(track, { forceRefresh = false } = {}) {
     }
   }
 
-  // Race Piped direct instances
   const pipedTasks = API_ENDPOINTS.pipedInstances.slice(0, 3).map(async (host) => {
     const t = withTimeout(3000);
     try {
@@ -433,51 +407,6 @@ export async function resolveStreamUrl(track, { forceRefresh = false } = {}) {
   } catch {
     return null;
   }
-}
-
-// SMART FULL-TRACK FALLBACK:
-// 1. Search Audius by title + artist (full length >= 35s)
-// 2. Search Audius by clean TITLE ONLY (catches exact song even when artist label differs!)
-// 3. Only if zero full tracks exist anywhere on Audius, return iTunes 30s preview (marked honestly!)
-export async function findFallbackTrack(track) {
-  if (!track) return null;
-
-  const cleanTitle = String(track.title || '')
-    .replace(/\(.*?\)|\[.*?\]|\b(official|music|video|audio|lyric|lyrics|mv|hd|4k)\b/gi, '')
-    .replace(/[-–|•]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const cleanArtist = String(track.artist || '')
-    .replace(/\(.*?\)|\[.*?\]/g, '')
-    .trim();
-
-  const fullQuery = `${cleanTitle} ${cleanArtist}`.trim();
-
-  if (fullQuery) {
-    const exactAudius = await fetchAudiusSearchFast(fullQuery, 6);
-    if (exactAudius.tracks.length > 0) {
-      return { track: exactAudius.tracks[0], isPreview: false };
-    }
-  }
-
-  // Title-only Audius search -> prevents falling back to 30s iTunes when full MP3 exists!
-  if (cleanTitle && cleanTitle !== fullQuery) {
-    const titleAudius = await fetchAudiusSearchFast(cleanTitle, 8);
-    if (titleAudius.tracks.length > 0) {
-      return { track: titleAudius.tracks[0], isPreview: false };
-    }
-  }
-
-  // Final resort: 30s iTunes preview (explicitly flagged so UI informs user honestly!)
-  if (fullQuery || cleanTitle) {
-    const itunes = await fetchItunesSearch(fullQuery || cleanTitle, 3);
-    if (itunes.tracks.length > 0) {
-      return { track: itunes.tracks[0], isPreview: true };
-    }
-  }
-
-  return null;
 }
 
 export function clearMemoryApiCache() {

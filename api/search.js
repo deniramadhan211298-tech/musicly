@@ -56,7 +56,7 @@ async function searchAudiusFast(query, limit = 24) {
       t.clear();
       if (!res.ok) throw new Error('HTTP_' + res.status);
       const json = await res.json();
-      const items = (json.data || []).filter((item) => item && item.id && Number(item.duration) >= 35);
+      const items = (json.data || []).filter((item) => item && item.id && Number(item.duration) >= 45);
       if (items.length === 0) throw new Error('EMPTY');
       return {
         instance: host,
@@ -84,7 +84,9 @@ async function searchPipedFast(query, limit = 10) {
       t.clear();
       if (!res.ok) throw new Error('HTTP_' + res.status);
       const json = await res.json();
-      const raw = (json.items || []).filter((item) => item && item.url && item.type === 'stream');
+      const raw = (json.items || []).filter(
+        (item) => item && item.url && item.type === 'stream' && Number(item.duration) >= 45
+      );
       const tracks = raw
         .map((item) => {
           const videoId = extractVideoId(item.url);
@@ -130,7 +132,7 @@ async function searchInvidiousFast(query, limit = 8) {
       const json = await res.json();
       if (!Array.isArray(json) || json.length === 0) throw new Error('EMPTY');
       const tracks = json
-        .filter((item) => item && item.videoId && item.lengthSeconds >= 35 && item.lengthSeconds < 3600)
+        .filter((item) => item && item.videoId && item.lengthSeconds >= 45 && item.lengthSeconds < 3600)
         .slice(0, limit)
         .map((item) => ({
           id: item.videoId,

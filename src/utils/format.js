@@ -40,11 +40,9 @@ export function getSourceLabel(source) {
     case 'piped':
     case 'invidious':
     case 'youtube':
-      return 'YouTube Exact';
-    case 'itunes':
-      return 'Preview 30s';
+      return 'Exact • Full';
     default:
-      return 'Stream';
+      return 'Full Stream';
   }
 }
 
@@ -56,8 +54,6 @@ export function getSourceBadgeClass(source) {
     case 'invidious':
     case 'youtube':
       return 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/30';
-    case 'itunes':
-      return 'bg-amber-500/15 text-amber-300 border border-amber-500/30';
     default:
       return 'bg-white/[0.06] text-ink-muted border border-white/[0.08]';
   }

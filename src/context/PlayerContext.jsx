@@ -15,7 +15,6 @@ import { useToast } from './ToastContext';
 const PlayerContext = createContext(null);
 const PlaybackProgressContext = createContext({ currentTime: 0, duration: 0 });
 
-// YouTube Player States (YT.PlayerState)
 const YT_ENDED = 0;
 const YT_PLAYING = 1;
 const YT_PAUSED = 2;
@@ -32,14 +31,19 @@ export function PlayerProvider({ children }) {
   const prefetchedRef = useRef(new Set());
   const playRequestIdRef = useRef(0);
   const lastMediaSyncRef = useRef(0);
+  const intendedPlayingRef = useRef(false);
+  const stallTimerRef = useRef(null);
 
-  const [currentTrack, setCurrentTrack] = useState(initial.lastTrack || null);
+  const [currentTrack, setCurrentTrack] = useState(
+    initial.lastTrack?.source === 'itunes' ? null : initial.lastTrack || null
+  );
   const [engineMode, setEngineMode] = useState(() =>
     isYouTubeSource(initial.lastTrack?.source) ? 'youtube' : 'html5'
   );
   const [ytActive, setYtActive] = useState(false);
-  const [ytMinimized, setYtMinimized] = useState(true);
-  const [queue, setQueue] = useState(Array.isArray(initial.queue) ? initial.queue : []);
+  const [queue, setQueue] = useState(
+    Array.isArray(initial.queue) ? initial.queue.filter((t) => t && t.source !== 'itunes') : []
+  );
   const [queueIndex, setQueueIndex] = useState(
     Number.isInteger(initial.queueIndex) ? initial.queueIndex : -1
   );
@@ -56,6 +60,7 @@ export function PlayerProvider({ children }) {
     ['off', 'all', 'one'].includes(initial.repeat) ? initial.repeat : 'off'
   );
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
+  const [isNowPlayingPanelOpen, setIsNowPlayingPanelOpen] = useState(true);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
 
   const stateRef = useRef({});
@@ -83,7 +88,6 @@ export function PlayerProvider({ children }) {
     });
   }, [currentTrack, queue, queueIndex, volume, isMuted, shuffle, repeat]);
 
-  // Sync volume & mute to both engines
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.volume = isMuted ? 0 : Math.max(0, Math.min(1, volume));
@@ -94,7 +98,7 @@ export function PlayerProvider({ children }) {
     }
   }, [volume, isMuted]);
 
-  // Smooth progress polling for YouTube Exact mode (only active while playing!)
+  // Smooth progress polling for Exact mode
   useEffect(() => {
     if (engineMode !== 'youtube' || !isPlaying) return undefined;
     const timer = setInterval(() => {
@@ -114,7 +118,34 @@ export function PlayerProvider({ children }) {
     return () => clearInterval(timer);
   }, [engineMode, isPlaying]);
 
+  // ANTI-STOP MOBILE PLAYBACK GUARD:
+  // If audio drops unexpectedly during mobile background/foreground switch, auto-resume cleanly
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!intendedPlayingRef.current || !stateRef.current.currentTrack) return;
+
+      if (stateRef.current.engineMode === 'html5' && audioRef.current?.paused) {
+        audioRef.current.play().catch(() => {});
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
+    };
+  }, []);
+
+  const clearStallTimer = () => {
+    if (stallTimerRef.current) {
+      clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+  };
+
   const stopHtml5 = useCallback(() => {
+    clearStallTimer();
     const audio = audioRef.current;
     if (!audio) return;
     try {
@@ -159,16 +190,19 @@ export function PlayerProvider({ children }) {
         recoveryRef.current = { key, attempts: 0 };
       }
 
+      clearStallTimer();
+      intendedPlayingRef.current = true;
       setCurrentTrack(track);
       setIsLoading(true);
       setCurrentTime(0);
       setDuration(track.duration || 0);
       updateMediaSessionMetadata(track);
 
-      // ================================================================
-      // ENGINE 1: YOUTUBE EXACT (100% Exact Version, Artist & Duration!)
-      // Never swaps silently to another artist or 30s preview!
-      // ================================================================
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        setIsNowPlayingPanelOpen(true);
+      }
+
+      // Engine 1: Exact Full Version (clean frameless YouTube inside Spotify Panel / Sheet)
       if (isYouTubeSource(track.source)) {
         stopHtml5();
         setEngineMode('youtube');
@@ -178,14 +212,10 @@ export function PlayerProvider({ children }) {
           muted: stateRef.current.isMuted,
         });
         if (record) recordHistory(track);
-        // If YT player is not mounted yet, effect mounts it & auto-loads via track.id
         return;
       }
 
-      // ================================================================
-      // ENGINE 2: HTML5 <audio playsInline> (Audius Full MP3 / iTunes)
-      // 100% Ad-Free + Full iOS Safari Lock-Screen Background Playback!
-      // ================================================================
+      // Engine 2: HTML5 <audio playsInline> (Audius Full MP3 — Ad-Free + iOS Lock-Screen BG Play!)
       stopYouTube();
       setEngineMode('html5');
       setYtActive(false);
@@ -198,7 +228,7 @@ export function PlayerProvider({ children }) {
         let resolvedMime = track.streamType;
         let resolvedInstance = track.sourceInstance;
 
-        if (!forceRefresh && (track.source === 'audius' || track.source === 'itunes') && track.streamUrl) {
+        if (!forceRefresh && track.source === 'audius' && track.streamUrl) {
           resolvedUrl = track.streamUrl;
         } else {
           const resolved = await resolveStreamUrl(track, { forceRefresh });
@@ -234,6 +264,7 @@ export function PlayerProvider({ children }) {
         if (reqId !== playRequestIdRef.current) return;
 
         if (err?.name === 'NotAllowedError') {
+          intendedPlayingRef.current = false;
           setIsLoading(false);
           setIsPlaying(false);
           showToast('Ketuk tombol Play untuk mulai memutar audio di perangkat ini.', 'info');
@@ -242,20 +273,21 @@ export function PlayerProvider({ children }) {
 
         if (recoveryRef.current.key === key && recoveryRef.current.attempts < 1) {
           recoveryRef.current.attempts += 1;
-          showToast('Mencoba server Audius cadangan...', 'info', 2200);
+          showToast('Menyambung ke server Audius cadangan...', 'info', 2200);
           return loadAndPlay(track, { forceRefresh: true, record });
         }
 
+        intendedPlayingRef.current = false;
         setIsLoading(false);
         setIsPlaying(false);
         updateMediaSessionPlaybackState(false);
-        showToast('Stream Full MP3 sedang sibuk. Coba ketuk ulang atau pilih versi lain.', 'error', 4000);
+        showToast('Stream Full MP3 sedang sibuk. Coba ketuk ulang.', 'error', 4000);
       }
     },
     [prefetchNext, recordHistory, showToast, stopHtml5, stopYouTube]
   );
 
-  // Sync newly mounted YouTubeEngine once when switching from html5 -> youtube
+  // When switching from html5 -> youtube, trigger load on newly mounted engine
   useEffect(() => {
     if (ytActive && engineMode === 'youtube' && currentTrack && isYouTubeSource(currentTrack.source)) {
       ytRef.current?.loadVideo(currentTrack.id, {
@@ -302,10 +334,12 @@ export function PlayerProvider({ children }) {
         return;
       }
       if (stateRef.current.isPlaying) {
+        intendedPlayingRef.current = false;
         ytRef.current?.pause();
         setIsPlaying(false);
         updateMediaSessionPlaybackState(false);
       } else {
+        intendedPlayingRef.current = true;
         ytRef.current?.play();
         setIsPlaying(true);
         updateMediaSessionPlaybackState(true);
@@ -320,6 +354,7 @@ export function PlayerProvider({ children }) {
       return;
     }
     if (audio.paused) {
+      intendedPlayingRef.current = true;
       try {
         await audio.play();
         setIsPlaying(true);
@@ -328,6 +363,7 @@ export function PlayerProvider({ children }) {
         await loadAndPlay(active, { forceRefresh: true, record: false });
       }
     } else {
+      intendedPlayingRef.current = false;
       audio.pause();
       setIsPlaying(false);
       updateMediaSessionPlaybackState(false);
@@ -357,6 +393,7 @@ export function PlayerProvider({ children }) {
     } else if (nextIdx >= list.length) {
       if (rep === 'all') nextIdx = 0;
       else {
+        intendedPlayingRef.current = false;
         setIsPlaying(false);
         updateMediaSessionPlaybackState(false);
         return;
@@ -419,14 +456,6 @@ export function PlayerProvider({ children }) {
   const cycleRepeat = useCallback(() => {
     setRepeat((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
   }, []);
-  const toggleYtMinimized = useCallback(() => setYtMinimized((prev) => !prev), []);
-  const closeYtPlayer = useCallback(() => {
-    stopYouTube();
-    setYtActive(false);
-    setIsPlaying(false);
-    setIsLoading(false);
-    updateMediaSessionPlaybackState(false);
-  }, [stopYouTube]);
 
   const addToQueue = useCallback(
     (track) => {
@@ -501,7 +530,6 @@ export function PlayerProvider({ children }) {
     });
   }, [playNext, playPrev, seekTo, togglePlay]);
 
-  // YouTube Exact event handlers
   const handleYtStateChange = useCallback(
     (state, target) => {
       if (stateRef.current.engineMode !== 'youtube') return;
@@ -524,6 +552,7 @@ export function PlayerProvider({ children }) {
         } else if (stateRef.current.queue.length > 1 || stateRef.current.repeat === 'all') {
           playNext();
         } else {
+          intendedPlayingRef.current = false;
           setIsPlaying(false);
           updateMediaSessionPlaybackState(false);
         }
@@ -537,22 +566,23 @@ export function PlayerProvider({ children }) {
       if (stateRef.current.engineMode !== 'youtube') return;
       setIsLoading(false);
       setIsPlaying(false);
+      intendedPlayingRef.current = false;
       if (code === 101 || code === 150) {
         showToast(
-          'Pemilik video ini membatasi pemutaran di luar YouTube. Coba pilih versi lain dari daftar!',
+          'Pemilik video membatasi pemutaran di luar YouTube. Coba pilih versi lain dari daftar!',
           'error',
           5000
         );
       } else {
-        showToast('Video YouTube gagal dimuat. Coba ketuk ulang atau pilih versi lain.', 'error', 4000);
+        showToast('Video gagal dimuat. Coba ketuk ulang atau pilih versi lain.', 'error', 4000);
       }
     },
     [showToast]
   );
 
-  // HTML5 Audio event handlers
   const handleTimeUpdate = () => {
     if (stateRef.current.engineMode !== 'html5') return;
+    clearStallTimer();
     const audio = audioRef.current;
     if (!audio) return;
     setCurrentTime(audio.currentTime || 0);
@@ -567,6 +597,19 @@ export function PlayerProvider({ children }) {
         });
       }
     }
+  };
+
+  // Anti-stall soft recovery: if network hiccups on mobile, gently nudge play after 6s
+  const handleStalled = () => {
+    if (stateRef.current.engineMode !== 'html5' || !intendedPlayingRef.current) return;
+    setIsLoading(true);
+    clearStallTimer();
+    stallTimerRef.current = setTimeout(() => {
+      const audio = audioRef.current;
+      if (audio && intendedPlayingRef.current && audio.readyState < 3) {
+        audio.play().catch(() => {});
+      }
+    }, 6000);
   };
 
   const handleLoadedMetadata = () => {
@@ -588,6 +631,7 @@ export function PlayerProvider({ children }) {
     if (list.length > 1 || rep === 'all') {
       playNext();
     } else {
+      intendedPlayingRef.current = false;
       setIsPlaying(false);
       updateMediaSessionPlaybackState(false);
       if (idx === list.length - 1) setCurrentTime(0);
@@ -603,6 +647,7 @@ export function PlayerProvider({ children }) {
       recoveryRef.current.attempts += 1;
       loadAndPlay(active, { forceRefresh: true, record: false });
     } else {
+      intendedPlayingRef.current = false;
       setIsLoading(false);
       setIsPlaying(false);
       showToast('Koneksi audio terputus. Coba ketuk ulang.', 'error');
@@ -614,9 +659,6 @@ export function PlayerProvider({ children }) {
       currentTrack,
       engineMode,
       ytActive,
-      ytMinimized,
-      toggleYtMinimized,
-      closeYtPlayer,
       queue,
       queueIndex,
       isPlaying,
@@ -627,6 +669,8 @@ export function PlayerProvider({ children }) {
       repeat,
       isNowPlayingOpen,
       setIsNowPlayingOpen,
+      isNowPlayingPanelOpen,
+      setIsNowPlayingPanelOpen,
       isQueueOpen,
       setIsQueueOpen,
       playTrack,
@@ -647,9 +691,6 @@ export function PlayerProvider({ children }) {
       currentTrack,
       engineMode,
       ytActive,
-      ytMinimized,
-      toggleYtMinimized,
-      closeYtPlayer,
       queue,
       queueIndex,
       isPlaying,
@@ -659,6 +700,7 @@ export function PlayerProvider({ children }) {
       shuffle,
       repeat,
       isNowPlayingOpen,
+      isNowPlayingPanelOpen,
       isQueueOpen,
       playTrack,
       togglePlay,
@@ -684,7 +726,7 @@ export function PlayerProvider({ children }) {
         {children}
       </PlaybackProgressContext.Provider>
 
-      {/* Engine 1: Persistent HTML5 <audio playsInline> for Audius Full MP3 & iOS Background Play */}
+      {/* Engine 1: Persistent HTML5 <audio playsInline> — Ad-Free + iOS Lock-Screen BG Play */}
       <audio
         ref={audioRef}
         playsInline
@@ -692,8 +734,10 @@ export function PlayerProvider({ children }) {
         x-webkit-airplay="allow"
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
+        onStalled={handleStalled}
         onPlay={() => {
           if (stateRef.current.engineMode !== 'html5') return;
+          clearStallTimer();
           setIsPlaying(true);
           setIsLoading(false);
           updateMediaSessionPlaybackState(true);
@@ -707,22 +751,24 @@ export function PlayerProvider({ children }) {
           if (stateRef.current.engineMode === 'html5') setIsLoading(true);
         }}
         onCanPlay={() => {
-          if (stateRef.current.engineMode === 'html5') setIsLoading(false);
+          if (stateRef.current.engineMode === 'html5') {
+            clearStallTimer();
+            setIsLoading(false);
+          }
         }}
         onEnded={handleEnded}
         onError={handleError}
         className="hidden"
       />
 
-      {/* Engine 2: YouTube Exact Official Player (100% Exact Version, Artist & Duration!) */}
+      {/* Engine 2: Frameless Exact Full Player docked cleanly in Spotify Panel / Sheet / Mini Thumbnail */}
       <YouTubeEngine
         ref={ytRef}
         active={ytActive}
         track={engineMode === 'youtube' ? currentTrack : null}
-        visible={!isNowPlayingOpen}
-        minimized={ytMinimized}
-        onToggleMinimized={toggleYtMinimized}
-        onClose={closeYtPlayer}
+        isSheetOpen={isNowPlayingOpen}
+        isPanelOpen={isNowPlayingPanelOpen}
+        onOpenSheet={() => setIsNowPlayingOpen(true)}
         onStateChange={handleYtStateChange}
         onError={handleYtError}
       />
