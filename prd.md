@@ -86,9 +86,10 @@ Tidak menggunakan karakter underscore (`_`) pada penamaan store utama sesuai sta
   2. **Engine 1 — HTML5 `<audio playsInline>` (Audius `Full MP3 • BG`):** 100% bebas iklan, durasi penuh, synchronous fast-path, guard anti-berhenti (`onStalled` recovery + `visibilitychange` auto-resume), dan background playback penuh saat layar iPhone dikunci (`navigator.mediaSession`).
   3. **Engine 2 — Frameless Exact Full Player (`YouTubeEngine.jsx`, `controls=0&iv_load_policy=3`):** Tidak lagi memakai kotak popup pojok kanan bawah. Dipasang rapi tanpa reload di **Panel Kanan Spotify "Sedang Diputar"** (`NowPlayingPanel.jsx` desktop), di area artwork **Full-Screen `NowPlayingSheet`** (mobile), atau sebagai thumbnail mini rapi di dalam Mini Player saat ditutup.
   4. **Mobile iOS Edge Swipe-Back (`useSwipeNavigation.js`):** Geser jari dari tepi kiri ke kanan = kembali ke halaman sebelumnya / tutup overlay aktif (dengan indikator panah floating halus & anti-bentrok slider/scroll horizontal), ditambah swipe-down untuk menutup `NowPlayingSheet`.
-  5. Service Worker `public/sw.js` (`musicly-shell-v4`) hanya meng-cache app shell statis dan melewati request audio/range/API.
+  5. Service Worker `public/sw.js` (`musicly-shell-v5`) hanya meng-cache app shell statis dan melewati request audio/range/API.
 - **Domain Produksi Aktif:** `https://musicly-pro.vercel.app` (alias cadangan: `https://musicly-tau.vercel.app`), GitHub: `https://github.com/deniramadhan211298-tech/musicly`.
 - **Log Pembaruan Resmi:**
-  - `2026-12-21`: Revisi v4 diterapkan (Spotify Right Now Playing Panel, hapus popup YouTube, hapus total preview 30s, iOS edge swipe-back + swipe-down sheet, anti-stop audio guards, cache `musicly-shell-v4`).
+  - `2026-12-21`: Fix layout UI (`HomePage.jsx` & `Skeletons.jsx`): Quick Access & card grid memakai CSS fluid `auto-fill/minmax`, tombol Play hover di-overlay `absolute` agar teks judul tidak pernah kepotong, deduplikasi judul pada Quick Access, serta fade halus pada pill kategori (`musicly-shell-v5`).
+  - `2026-12-21`: Revisi v4 diterapkan (Spotify Right Now Playing Panel, hapus popup YouTube, hapus total preview 30s, iOS edge swipe-back + swipe-down sheet, anti-stop audio guards).
   - `2026-12-21`: Revisi Hybrid Dual-Engine (`Exact` + `Full MP3 • BG`) diterapkan.
   - `2026-12-21`: Implementasi penuh Musicly & deploy produksi ke Vercel Hobby Free.

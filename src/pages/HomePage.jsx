@@ -57,25 +57,22 @@ export function HomePage({ onAddToPlaylist }) {
     loadFeed(categoryId, false);
   }, [categoryId, loadFeed]);
 
-  // Quick Access Grid (8 tiles — mix of recent history + live trending tracks)
+  // Quick Access Grid (8 unique tiles — dedupe by key AND normalized title so no duplicates appear!)
   const quickItems = (() => {
-    const seen = new Set();
+    const seenKeys = new Set();
+    const seenTitles = new Set();
     const out = [];
-    for (const h of history.slice(0, 4)) {
-      const key = getTrackKey(h.track);
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(h.track);
-      }
-    }
-    for (const t of tracks) {
-      if (out.length >= 8) break;
-      const key = getTrackKey(t);
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(t);
-      }
-    }
+    const addIfUnique = (track) => {
+      if (!track || out.length >= 8) return;
+      const key = getTrackKey(track);
+      const titleKey = String(track.title || '').trim().toLowerCase();
+      if (seenKeys.has(key) || (titleKey && seenTitles.has(titleKey))) return;
+      seenKeys.add(key);
+      if (titleKey) seenTitles.add(titleKey);
+      out.push(track);
+    };
+    for (const h of history.slice(0, 6)) addIfUnique(h.track);
+    for (const t of tracks) addIfUnique(t);
     return out;
   })();
 
@@ -85,26 +82,32 @@ export function HomePage({ onAddToPlaylist }) {
 
   return (
     <div className="animate-fade-in space-y-8 pb-8">
-      {/* Category Filter Pills (Spotify Desktop style) */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
-          {HOME_CATEGORIES.map((cat) => {
-            const active = categoryId === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setCategoryId(cat.id)}
-                className={`h-9 shrink-0 rounded-full px-4 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:text-sm ${
-                  active
-                    ? 'bg-ink-primary text-[#0b0f19] shadow-sm'
-                    : 'bg-white/[0.08] text-ink-secondary hover:bg-white/[0.14] hover:text-ink-primary'
-                }`}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
+      {/* Category Filter Pills (Spotify Desktop style with soft edge fade) */}
+      <div className="flex items-center gap-2.5">
+        <div className="relative min-w-0 flex-1">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 pr-6">
+            {HOME_CATEGORIES.map((cat) => {
+              const active = categoryId === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategoryId(cat.id)}
+                  className={`h-9 shrink-0 rounded-full px-4 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:text-sm ${
+                    active
+                      ? 'bg-ink-primary text-[#0b0f19] shadow-sm'
+                      : 'bg-white/[0.08] text-ink-secondary hover:bg-white/[0.14] hover:text-ink-primary'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#0b0f19] to-transparent"
+          />
         </div>
 
         <button
@@ -119,12 +122,12 @@ export function HomePage({ onAddToPlaylist }) {
         </button>
       </div>
 
-      {/* Quick Access 2-Row Grid (Matches Spotify screenshot!) */}
+      {/* Quick Access Fluid Grid — never crushes titles even when both sidebars are open! */}
       <section aria-label="Akses Cepat">
         {loading ? (
           <QuickGridSkeleton count={8} />
         ) : quickItems.length > 0 ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] sm:gap-3">
             {quickItems.map((track) => {
               const isActive = getTrackKey(currentTrack) === getTrackKey(track);
               return (
@@ -132,7 +135,7 @@ export function HomePage({ onAddToPlaylist }) {
                   key={getTrackKey(track)}
                   type="button"
                   onClick={() => (isActive ? togglePlay() : playTrack(track, tracks))}
-                  className={`group flex h-14 items-center gap-3 overflow-hidden rounded-lg pr-2.5 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-[60px] ${
+                  className={`group relative flex h-14 min-w-0 items-center gap-2.5 overflow-hidden rounded-lg pr-3 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-[60px] sm:gap-3 ${
                     isActive
                       ? 'bg-accent/[0.16] ring-1 ring-accent/40'
                       : 'bg-white/[0.06] hover:bg-white/[0.12]'
@@ -141,21 +144,21 @@ export function HomePage({ onAddToPlaylist }) {
                   <Artwork
                     src={track.thumbnail}
                     alt={track.title}
-                    className="h-14 w-14 rounded-none sm:h-[60px] sm:w-[60px]"
+                    className="h-14 w-14 shrink-0 rounded-none sm:h-[60px] sm:w-[60px]"
                     iconSize="h-5 w-5"
                   />
                   <span
-                    className={`line-clamp-2 flex-1 text-xs font-semibold leading-tight sm:text-sm ${
+                    className={`line-clamp-2 min-w-0 flex-1 break-words text-xs font-semibold leading-snug sm:text-sm ${
                       isActive ? 'text-accent' : 'text-ink-primary'
                     }`}
                   >
                     {track.title}
                   </span>
                   <span
-                    className={`hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-[#062018] shadow-glow transition-all duration-200 sm:flex ${
+                    className={`absolute right-2.5 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-accent text-[#062018] shadow-glow transition-all duration-200 sm:flex ${
                       isActive && isPlaying
                         ? 'scale-100 opacity-100'
-                        : 'scale-90 opacity-0 group-hover:scale-100 group-hover:opacity-100'
+                        : 'pointer-events-none scale-90 opacity-0 group-hover:scale-100 group-hover:opacity-100'
                     }`}
                     aria-hidden="true"
                   >
@@ -196,7 +199,7 @@ export function HomePage({ onAddToPlaylist }) {
             </h2>
             <span className="text-xs font-medium text-ink-muted">Riwayat lokal</span>
           </div>
-          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]">
             {recentTracks.map((track) => (
               <TrackCard key={`recent-${getTrackKey(track)}`} track={track} queue={recentTracks} />
             ))}
@@ -215,7 +218,7 @@ export function HomePage({ onAddToPlaylist }) {
         {loading ? (
           <CardGridSkeleton count={6} />
         ) : (
-          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]">
             {shelfTracks.map((track) => (
               <TrackCard key={`shelf-${getTrackKey(track)}`} track={track} queue={tracks} />
             ))}

@@ -2,7 +2,7 @@ import React from 'react';
 
 export function QuickGridSkeleton({ count = 8 }) {
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] sm:gap-3">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="flex h-14 items-center gap-3 overflow-hidden rounded-lg bg-white/[0.04] pr-3">
           <div className="h-14 w-14 shrink-0 skeleton-shimmer" />
@@ -18,7 +18,7 @@ export function QuickGridSkeleton({ count = 8 }) {
 
 export function CardGridSkeleton({ count = 6 }) {
   return (
-    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="rounded-xl bg-white/[0.03] p-3">
           <div className="mb-3 aspect-square w-full rounded-lg skeleton-shimmer" />
