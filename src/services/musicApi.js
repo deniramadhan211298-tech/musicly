@@ -139,7 +139,7 @@ async function fetchPipedSearchDirect(query, limit = 10, externalSignal = null) 
             source: 'piped',
             title: item.title || 'Untitled',
             artist: item.uploaderName || 'Unknown Artist',
-            album: 'Server Alternatif',
+            album: 'YouTube Exact',
             duration: Number(item.duration) || 0,
             thumbnail: item.thumbnail || '',
             streamUrl: '',

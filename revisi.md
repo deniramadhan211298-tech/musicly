@@ -1,3 +1,3 @@
 # `revisi.md` (Bersih)
 
-> Tidak ada revisi tertunda. Seluruh perubahan terbaru (Full-Track Fix & Optimasi Performa Super Ngebut) telah diterapkan dan disinkronkan ke zona bawah `prd.md`.
+> Tidak ada revisi tertunda. Revisi Dual-Engine (HTML5 Audio + YouTube Exact Player) telah diterapkan dan disinkronkan ke zona bawah `prd.md`.

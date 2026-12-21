@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Database, Search, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Database, Search, Sparkles, Tv2, X } from 'lucide-react';
 import { TrackListSkeleton } from '../components/Skeletons';
 import { TrackRow } from '../components/TrackRow';
 import { APP_CONFIG, QUICK_SEARCH_MOODS } from '../config/sources';
@@ -8,15 +8,15 @@ import { peekSearchCache, smartSearch } from '../services/musicApi';
 import { getTrackKey } from '../utils/format';
 
 const SOURCE_MODES = [
-  { id: 'hybrid', label: 'Hybrid (Otomatis)' },
-  { id: 'audius', label: 'Full MP3 (Audius HQ)' },
-  { id: 'piped', label: 'Server Alternatif' },
+  { id: 'hybrid', label: 'Semua (Terbaik)' },
+  { id: 'piped', label: 'YouTube Exact (Bebas Versi)' },
+  { id: 'audius', label: 'Full MP3 (BG iPhone)' },
 ];
 
 export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
   const debouncedQuery = useDebounce(query, APP_CONFIG.searchDebounceMs);
   const [sourceMode, setSourceMode] = useState('hybrid');
-  const [fullOnly, setFullOnly] = useState(true);
+  const [bgOnly, setBgOnly] = useState(false);
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fromCache, setFromCache] = useState(false);
@@ -39,7 +39,6 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
       return;
     }
 
-    // 0ms instant memory cache hit — skips loading skeleton completely!
     const instant = peekSearchCache(clean, sourceMode);
     if (instant && instant.length > 0) {
       setResults(instant);
@@ -78,18 +77,10 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
     };
   }, [debouncedQuery, sourceMode]);
 
-  // Apply "Hanya Lagu Penuh" filter (auto-relaxes if no full MP3 exists so user never sees blank screen)
   const filteredResults = useMemo(() => {
-    if (!fullOnly || sourceMode === 'piped') return results;
-    const full = results.filter((t) => t.source === 'audius');
-    return full.length > 0 ? full : results;
-  }, [results, fullOnly, sourceMode]);
-
-  const showingFallbackOnly =
-    fullOnly &&
-    sourceMode !== 'piped' &&
-    results.length > 0 &&
-    !results.some((t) => t.source === 'audius');
+    if (!bgOnly || sourceMode === 'piped') return results;
+    return results.filter((t) => t.source === 'audius');
+  }, [results, bgOnly, sourceMode]);
 
   const visibleResults = filteredResults.slice(0, visibleCount);
 
@@ -109,7 +100,7 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
             type="search"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="Judul lagu, artis, atau suasana..."
+            placeholder="Judul lagu, artis, atau versi remix..."
             aria-label="Cari lagu atau artis"
             className="h-12 w-full rounded-full border border-white/10 bg-[#151b26] pl-12 pr-11 text-sm text-ink-primary placeholder:text-ink-muted transition focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/30"
           />
@@ -125,7 +116,7 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
           )}
         </div>
 
-        {/* Source Filter Chips + Full MP3 Only Toggle */}
+        {/* Source Filter Chips */}
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
           {SOURCE_MODES.map((m) => {
             const active = sourceMode === m.id;
@@ -133,7 +124,10 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setSourceMode(m.id)}
+                onClick={() => {
+                  setSourceMode(m.id);
+                  if (m.id === 'piped') setBgOnly(false);
+                }}
                 className={`h-8 shrink-0 rounded-full px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   active
                     ? 'bg-accent text-[#062018]'
@@ -148,18 +142,36 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
           {sourceMode !== 'piped' && (
             <button
               type="button"
-              onClick={() => setFullOnly((prev) => !prev)}
-              aria-pressed={fullOnly}
+              onClick={() => setBgOnly((prev) => !prev)}
+              aria-pressed={bgOnly}
               className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                fullOnly
+                bgOnly
                   ? 'border-accent/40 bg-accent/15 text-accent'
                   : 'border-white/10 bg-white/[0.04] text-ink-muted hover:text-ink-primary'
               }`}
             >
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Hanya Lagu Penuh
+              Hanya BG iPhone
             </button>
           )}
+        </div>
+
+        {/* Clear Honest Legend */}
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-accent" />
+            <span>
+              <strong className="text-ink-secondary">Full MP3 • BG:</strong> bebas iklan & tetap
+              putar saat layar iPhone mati
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Tv2 className="h-3 w-3 text-cyan-300" aria-hidden="true" />
+            <span>
+              <strong className="text-ink-secondary">YouTube Exact:</strong> 100% cocok versi,
+              artis & durasi asli
+            </span>
+          </span>
         </div>
       </div>
 
@@ -167,8 +179,8 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
       {!query.trim() && (
         <section className="space-y-4">
           <p className="text-sm text-ink-muted">
-            Semua lagu berlabel <span className="font-semibold text-accent">Full MP3</span>{' '}
-            langsung diputar penuh secara instan tanpa buffering lama di iPhone.
+            Cari judul lagu atau nama versi remix bebas seperti di YouTube — setiap kartu yang kamu
+            klik langsung memutar versi yang <strong className="text-ink-primary">sama persis</strong>.
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {QUICK_SEARCH_MOODS.map((mood, idx) => {
@@ -204,7 +216,7 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-xs text-ink-muted">
             <Sparkles className="h-3.5 w-3.5 animate-pulse text-accent" aria-hidden="true" />
-            <span>Mencari lagu Full MP3 tercepat...</span>
+            <span>Mencari semua versi lagu...</span>
           </div>
           <div className="glass-card rounded-2xl p-2 sm:p-3">
             <TrackListSkeleton count={7} />
@@ -217,21 +229,14 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-ink-muted">
-              Menampilkan <strong className="text-ink-primary">{filteredResults.length}</strong> hasil
-              untuk <strong className="text-ink-primary">&ldquo;{debouncedQuery}&rdquo;</strong>
+              Menampilkan <strong className="text-ink-primary">{filteredResults.length}</strong>{' '}
+              versi untuk <strong className="text-ink-primary">&ldquo;{debouncedQuery}&rdquo;</strong>
             </p>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-ink-secondary">
               <Database className="h-3 w-3 text-accent" aria-hidden="true" />
               {fromCache ? 'Dari Cache Lokal (0 ms)' : 'Live API & Di-cache'}
             </span>
           </div>
-
-          {showingFallbackOnly && (
-            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-              Versi Full MP3 tidak ditemukan untuk kata kunci ini — menampilkan hasil cadangan yang
-              tersedia.
-            </div>
-          )}
 
           <div className="glass-card rounded-2xl p-2 sm:p-3">
             <div className="space-y-0.5">
@@ -270,9 +275,19 @@ export function SearchPage({ query, onQueryChange, onAddToPlaylist }) {
             Lagu tidak ditemukan untuk &ldquo;{debouncedQuery}&rdquo;
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            Coba kata kunci lebih singkat (misal judul lagunya saja) atau matikan filter Hanya Lagu
-            Penuh.
+            {bgOnly
+              ? 'Matikan filter Hanya BG iPhone untuk menampilkan semua versi YouTube Exact.'
+              : 'Coba kata kunci lain atau pilih tab YouTube Exact (Bebas Versi).'}
           </p>
+          {bgOnly && (
+            <button
+              type="button"
+              onClick={() => setBgOnly(false)}
+              className="mt-4 h-9 rounded-full bg-cyan-400/20 px-4 text-xs font-semibold text-cyan-200 ring-1 ring-cyan-400/30 transition hover:bg-cyan-400/30"
+            >
+              Tampilkan Semua Versi
+            </button>
+          )}
         </div>
       )}
     </div>

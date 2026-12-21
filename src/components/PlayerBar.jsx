@@ -13,6 +13,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Tv2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -27,6 +28,10 @@ export function PlayerBar({ onAddToPlaylist }) {
     currentTrack,
     isPlaying,
     isLoading,
+    engineMode,
+    ytActive,
+    ytMinimized,
+    toggleYtMinimized,
     volume,
     isMuted,
     shuffle,
@@ -291,8 +296,21 @@ export function PlayerBar({ onAddToPlaylist }) {
           </div>
         </div>
 
-        {/* Right: Utility Controls (Reload Stream, Queue, Volume, Fullscreen) */}
+        {/* Right: Utility Controls (Video toggle, Reload Stream, Queue, Volume, Fullscreen) */}
         <div className="flex items-center justify-end gap-2">
+          {engineMode === 'youtube' && ytActive && (
+            <button
+              type="button"
+              onClick={toggleYtMinimized}
+              title={ytMinimized ? 'Perbesar video YouTube' : 'Perkecil video YouTube'}
+              aria-label={ytMinimized ? 'Perbesar video YouTube' : 'Perkecil video YouTube'}
+              className={`flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                !ytMinimized ? 'bg-cyan-500/20 text-cyan-300' : 'text-ink-muted hover:text-cyan-300'
+              }`}
+            >
+              <Tv2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
           {currentTrack && (
             <button
               type="button"

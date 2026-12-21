@@ -92,7 +92,7 @@ export function NowPlayingSheet({ onAddToPlaylist }) {
               Sedang Diputar
             </p>
             <p className="mt-0.5 text-xs font-medium text-accent">
-              {getSourceLabel(currentTrack.source)} • Bebas Iklan
+              {getSourceLabel(currentTrack.source)}
             </p>
           </div>
 

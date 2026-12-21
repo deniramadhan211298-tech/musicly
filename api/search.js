@@ -94,7 +94,7 @@ async function searchPipedFast(query, limit = 10) {
             source: 'piped',
             title: item.title || 'Untitled',
             artist: item.uploaderName || 'Unknown Artist',
-            album: 'Server Alternatif',
+            album: 'YouTube Exact',
             duration: Number(item.duration) || 0,
             thumbnail: item.thumbnail || '',
             streamUrl: '',
@@ -137,7 +137,7 @@ async function searchInvidiousFast(query, limit = 8) {
           source: 'invidious',
           title: item.title || 'Untitled',
           artist: item.author || 'Unknown Artist',
-          album: 'Server Alternatif',
+          album: 'YouTube Exact',
           duration: Number(item.lengthSeconds) || 0,
           thumbnail:
             item.videoThumbnails?.find((th) => th.quality === 'medium')?.url ||
@@ -208,8 +208,8 @@ export default async function handler(req, res) {
 
     // Hybrid Full-Track First: race Audius + Piped in parallel, put ALL Audius HQ Full MP3 tracks FIRST!
     const [audiusRes, pipedRes] = await Promise.all([
-      searchAudiusFast(q, Math.max(18, Math.ceil(limit * 0.8))),
-      searchPipedFast(q, Math.max(6, Math.ceil(limit * 0.35))),
+      searchAudiusFast(q, Math.max(12, Math.ceil(limit * 0.5))),
+      searchPipedFast(q, Math.max(14, Math.ceil(limit * 0.6))),
     ]);
 
     let mainstreamTracks = pipedRes.tracks;
