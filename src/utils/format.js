@@ -36,15 +36,26 @@ export function deduplicateTracks(tracks = []) {
 export function getSourceLabel(source) {
   switch (source) {
     case 'audius':
-      return 'Audius HQ';
+      return 'Full MP3';
     case 'piped':
-      return 'Piped Audio';
+      return 'Server Alt';
     case 'invidious':
-      return 'Invidious';
+      return 'Server Alt';
     case 'itunes':
       return 'Preview 30s';
     default:
       return 'Stream';
+  }
+}
+
+export function getSourceBadgeClass(source) {
+  switch (source) {
+    case 'audius':
+      return 'bg-accent/15 text-accent border border-accent/25';
+    case 'itunes':
+      return 'bg-amber-500/15 text-amber-300 border border-amber-500/30';
+    default:
+      return 'bg-white/[0.06] text-ink-muted border border-white/[0.08]';
   }
 }
 

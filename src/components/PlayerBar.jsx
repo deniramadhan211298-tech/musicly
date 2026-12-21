@@ -17,17 +17,16 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
-import { usePlayer } from '../context/PlayerContext';
-import { formatDuration, getSourceLabel } from '../utils/format';
+import { usePlaybackProgress, usePlayer } from '../context/PlayerContext';
+import { formatDuration, getSourceBadgeClass, getSourceLabel } from '../utils/format';
 import { Artwork } from './Artwork';
 
 export function PlayerBar({ onAddToPlaylist }) {
+  const { currentTime, duration } = usePlaybackProgress();
   const {
     currentTrack,
     isPlaying,
     isLoading,
-    currentTime,
-    duration,
     volume,
     isMuted,
     shuffle,
@@ -153,7 +152,11 @@ export function PlayerBar({ onAddToPlaylist }) {
                 </button>
                 <div className="mt-0.5 flex items-center gap-2">
                   <span className="truncate text-xs text-ink-muted">{currentTrack.artist}</span>
-                  <span className="hidden shrink-0 rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent lg:inline">
+                  <span
+                    className={`hidden shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold lg:inline ${getSourceBadgeClass(
+                      currentTrack.source
+                    )}`}
+                  >
                     {getSourceLabel(currentTrack.source)}
                   </span>
                 </div>

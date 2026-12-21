@@ -7,7 +7,7 @@ import { TrackRow } from '../components/TrackRow';
 import { APP_CONFIG, HOME_CATEGORIES } from '../config/sources';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
-import { getHomeFeed } from '../services/musicApi';
+import { getHomeFeed, peekHomeCache } from '../services/musicApi';
 import { getTrackKey } from '../utils/format';
 
 export function HomePage({ onAddToPlaylist }) {
@@ -15,16 +15,27 @@ export function HomePage({ onAddToPlaylist }) {
   const { history } = useLibrary();
 
   const [categoryId, setCategoryId] = useState('all');
-  const [tracks, setTracks] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [tracks, setTracks] = useState(() => peekHomeCache('all') || []);
+  const [loading, setLoading] = useState(() => !peekHomeCache('all'));
   const [error, setError] = useState('');
   const [visibleCount, setVisibleCount] = useState(APP_CONFIG.pageSize);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadFeed = useCallback(async (catId, force = false) => {
     const cat = HOME_CATEGORIES.find((c) => c.id === catId) || HOME_CATEGORIES[0];
-    if (force) setRefreshing(true);
-    else setLoading(true);
+    if (force) {
+      setRefreshing(true);
+    } else {
+      const instant = peekHomeCache(cat.id);
+      if (instant && instant.length > 0) {
+        setTracks(instant);
+        setLoading(false);
+        setError('');
+        setVisibleCount(APP_CONFIG.pageSize);
+        return;
+      }
+      setLoading(true);
+    }
     setError('');
 
     try {

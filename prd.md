@@ -82,10 +82,14 @@ Tidak menggunakan karakter underscore (`_`) pada penamaan store utama sesuai sta
 - **Status Arsitektur & Lingkungan Aktif:** Aplikasi **Musicly** telah selesai dibangun penuh (React 18 + Vite 6 + Tailwind CSS v3 + Vercel Serverless Proxy `/api/search.js` & `/api/stream.js` + IndexedDB + LocalStorage + PWA lengkap untuk iOS Safari).
 - **Skema Penyimpanan Aktif:** IndexedDB `musicly_db` (stores: `playlists`, `likedSongs`, `history`, `searchCache`, `streamCache`) + LocalStorage `musicly_state_v1` (volume, mute, shuffle, repeat, lastTrack, queue, queueIndex, sidebarCollapsed).
 - **Logika Audio & Fallback Aktif:**
-  1. Engine singleton HTML5 `<audio playsInline preload="auto" x-webkit-airplay="allow">` di `PlayerContext`.
-  2. Resolusi hybrid: Audius API (`206 audio/mpeg`, range requests aktif & CORS terbuka) + multi-instance Piped/Invidious via `/api/*` proxy (atau fallback langsung CORS) + iTunes Search preview 30s sebagai jaring pengaman terakhir.
-  3. Safari-safe MIME ranking (`audio/mp4` / `m4a` → `audio/mpeg` → `audio/aac` → fallback `webm`).
-  4. `navigator.mediaSession` terintegrasi penuh (metadata artwork, playbackState, positionState, play/pause/prev/next/seekto/seekbackward/seekforward).
-  5. Service Worker `public/sw.js` hanya meng-cache app shell statis dan melewati request audio/range/API.
+  1. Engine singleton HTML5 `<audio playsInline preload="auto" x-webkit-airplay="allow">` di `PlayerContext` dengan **synchronous fast-path** (`audio.src` dipasang langsung di gesture klik/tap untuk lagu Audius/iTunes) agar start instan & patuh autoplay iOS Safari.
+  2. `PlaybackProgressContext` dipisahkan dari `PlayerContext` + `React.memo` pada `TrackRow`/`TrackCard`, sehingga tick `currentTime` 250ms tidak pernah me-rerender daftar lagu (60fps).
+  3. Pencarian Full-Track First: **parallel host racing (`Promise.any`)** ke `api.audius.co` & `discoveryprovider.audius.co`, debounce `260ms`, pembatalan request usang via `AbortController`, dan `0 ms` memory cache peek (`peekSearchCache`/`peekHomeCache`).
+  4. Fallback pintar anti-30 detik: bila lagu `Piped`/`Invidious` gagal dimuat, cari ulang di Audius dengan **`judul + artis`** → lalu **`judul` saja** (Full MP3 ≥ 35 detik) → baru terakhir iTunes preview 30s dengan toast & badge amber jujur (`Preview 30s`).
+  5. Filter default **`Hanya Lagu Penuh`** di `SearchPage` dengan badge jujur (`Full MP3`, `Server Alt`, `Preview 30s`).
+  6. `navigator.mediaSession` terintegrasi penuh (metadata artwork, playbackState, positionState ter-throttle 1 detik, action handlers lengkap).
+  7. Service Worker `public/sw.js` (`musicly-shell-v2`) hanya meng-cache app shell statis dan melewati request audio/range/API.
+- **Domain Produksi Aktif:** `https://musicly-pro.vercel.app` (alias cadangan: `https://musicly-tau.vercel.app`), GitHub: `https://github.com/deniramadhan211298-tech/musicly`.
 - **Log Pembaruan Resmi:**
-  - `2026-12-21`: Implementasi penuh Musicly selesai (Home, Search, Library, History, PlayerBar Desktop & Mini Player Mobile, NowPlayingSheet, QueueDrawer, Custom Modals & Toasts, PWA icons/manifest/sw.js, Serverless proxy Vercel).
+  - `2026-12-21`: Revisi performa & Full-Track Fix diterapkan (Audius parallel host racing, split progress context, instant play fast-path, title-only fallback anti-30s, toggle `Hanya Lagu Penuh`, badge sumber jujur, cache `musicly-shell-v2`).
+  - `2026-12-21`: Implementasi penuh Musicly selesai dan deploy produksi pertama ke Vercel Hobby Free.

@@ -1,12 +1,12 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Heart, ListPlus, Pause, Play, Trash2 } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
-import { formatDuration, getSourceLabel, getTrackKey } from '../utils/format';
+import { formatDuration, getSourceBadgeClass, getSourceLabel, getTrackKey } from '../utils/format';
 import { Artwork } from './Artwork';
 import { Equalizer } from './Equalizer';
 
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
   track,
   index,
   queue,
@@ -83,7 +83,11 @@ export function TrackRow({
           <div className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">
             <span className="truncate">{track.artist}</span>
             {showSource && (
-              <span className="hidden shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-ink-secondary sm:inline">
+              <span
+                className={`hidden shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold sm:inline ${getSourceBadgeClass(
+                  track.source
+                )}`}
+              >
                 {getSourceLabel(track.source)}
               </span>
             )}
@@ -138,4 +142,4 @@ export function TrackRow({
       </div>
     </div>
   );
-}
+});

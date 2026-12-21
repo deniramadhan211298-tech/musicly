@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   registerMediaSessionHandlers,
   updateMediaSessionMetadata,
@@ -12,6 +12,8 @@ import { useLibrary } from './LibraryContext';
 import { useToast } from './ToastContext';
 
 const PlayerContext = createContext(null);
+// Separate progress context so 250ms currentTime ticks NEVER re-render Home/Search/Library lists!
+const PlaybackProgressContext = createContext({ currentTime: 0, duration: 0 });
 
 export function PlayerProvider({ children }) {
   const { showToast } = useToast();
@@ -22,6 +24,7 @@ export function PlayerProvider({ children }) {
   const recoveryRef = useRef({ key: '', attempts: 0 });
   const prefetchedRef = useRef(new Set());
   const playRequestIdRef = useRef(0);
+  const lastMediaSyncRef = useRef(0);
 
   const [currentTrack, setCurrentTrack] = useState(initial.lastTrack || null);
   const [queue, setQueue] = useState(Array.isArray(initial.queue) ? initial.queue : []);
@@ -43,11 +46,9 @@ export function PlayerProvider({ children }) {
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
 
-  // Sync latest refs for media session / audio event handlers
   const stateRef = useRef({});
   stateRef.current = { currentTrack, queue, queueIndex, shuffle, repeat, isPlaying, volume, isMuted };
 
-  // Persist lightweight state to LocalStorage
   useEffect(() => {
     savePlayerState({
       lastTrack: currentTrack,
@@ -60,22 +61,26 @@ export function PlayerProvider({ children }) {
     });
   }, [currentTrack, queue, queueIndex, volume, isMuted, shuffle, repeat]);
 
-  // Apply volume & mute to HTML5 audio element
   useEffect(() => {
     if (!audioRef.current) return;
     audioRef.current.volume = isMuted ? 0 : Math.max(0, Math.min(1, volume));
     audioRef.current.muted = isMuted;
   }, [volume, isMuted]);
 
-  // Pre-fetch next track stream URL for instant iOS locked-screen track transition
   const prefetchNext = useCallback((list, idx) => {
     if (!Array.isArray(list) || list.length <= 1) return;
     const nextIdx = (idx + 1) % list.length;
     const nextTrack = list[nextIdx];
     if (!nextTrack) return;
     const key = getTrackKey(nextTrack);
-    if (prefetchedRef.current.has(key) || nextTrack.source === 'audius') return;
+    if (prefetchedRef.current.has(key)) return;
     prefetchedRef.current.add(key);
+
+    if (nextTrack.source === 'audius' && nextTrack.streamUrl) {
+      // Lightweight Range warm-up so next track starts instantaneously
+      fetch(nextTrack.streamUrl, { headers: { Range: 'bytes=0-1' }, mode: 'cors' }).catch(() => {});
+      return;
+    }
     resolveStreamUrl(nextTrack).catch(() => {});
   }, []);
 
@@ -97,26 +102,39 @@ export function PlayerProvider({ children }) {
       updateMediaSessionMetadata(track);
 
       try {
-        const resolved = await resolveStreamUrl(track, { forceRefresh });
-        if (reqId !== playRequestIdRef.current) return;
+        // INSTANT PLAY FAST-PATH:
+        // Direct Audius / iTunes streams set audio.src SYNCHRONOUSLY inside the user tap gesture!
+        // Zero await latency + 100% iOS Safari autoplay compliance!
+        let resolvedUrl = null;
+        let resolvedMime = track.streamType;
+        let resolvedInstance = track.sourceInstance;
 
-        if (!resolved?.streamUrl) {
-          throw new Error('NO_STREAM');
+        if (!forceRefresh && (track.source === 'audius' || track.source === 'itunes') && track.streamUrl) {
+          resolvedUrl = track.streamUrl;
+        } else {
+          const resolved = await resolveStreamUrl(track, { forceRefresh });
+          if (reqId !== playRequestIdRef.current) return;
+          if (!resolved?.streamUrl) throw new Error('NO_STREAM');
+          resolvedUrl = resolved.streamUrl;
+          resolvedMime = resolved.mimeType || resolvedMime;
+          resolvedInstance = resolved.sourceInstance || resolvedInstance;
         }
 
         const updatedTrack = {
           ...track,
-          streamUrl: resolved.streamUrl,
-          streamType: resolved.mimeType || track.streamType,
-          sourceInstance: resolved.sourceInstance || track.sourceInstance,
+          streamUrl: resolvedUrl,
+          streamType: resolvedMime,
+          sourceInstance: resolvedInstance,
         };
-        setCurrentTrack(updatedTrack);
 
-        audio.src = resolved.streamUrl;
-        audio.load();
+        if (audio.src !== resolvedUrl) {
+          audio.src = resolvedUrl;
+          audio.load();
+        }
         await audio.play();
 
         if (reqId !== playRequestIdRef.current) return;
+        setCurrentTrack(updatedTrack);
         setIsPlaying(true);
         setIsLoading(false);
         updateMediaSessionPlaybackState(true);
@@ -126,7 +144,6 @@ export function PlayerProvider({ children }) {
       } catch (err) {
         if (reqId !== playRequestIdRef.current) return;
 
-        // Autoplay blocked by browser policy
         if (err?.name === 'NotAllowedError') {
           setIsLoading(false);
           setIsPlaying(false);
@@ -134,28 +151,39 @@ export function PlayerProvider({ children }) {
           return;
         }
 
-        // Recovery attempt 1: refresh stream / alternate instance
-        if (recoveryRef.current.key === key && recoveryRef.current.attempts < 1) {
-          recoveryRef.current.attempts += 1;
-          showToast('Mencoba server audio cadangan...', 'info', 2500);
-          return loadAndPlay(track, { forceRefresh: true, record });
-        }
-
-        // Recovery attempt 2: find matching playable Audius/iTunes fallback track
-        if (recoveryRef.current.attempts < 2 && track.source !== 'itunes') {
-          recoveryRef.current.attempts = 2;
-          const fallback = await findFallbackTrack(track);
-          if (reqId !== playRequestIdRef.current) return;
-          if (fallback && getTrackKey(fallback) !== key) {
-            showToast(`Sumber utama sibuk, beralih ke ${fallback.source === 'audius' ? 'Audius HQ' : 'Preview'}`, 'info');
-            return loadAndPlay(fallback, { forceRefresh: false, record: true });
+        // For Piped/Invidious failure, jump straight to Smart Full-Track Fallback (Audius title match!)
+        if (track.source === 'piped' || track.source === 'invidious') {
+          if (recoveryRef.current.attempts < 2) {
+            recoveryRef.current.attempts = 2;
+            const fb = await findFallbackTrack(track);
+            if (reqId !== playRequestIdRef.current) return;
+            if (fb?.track && getTrackKey(fb.track) !== key) {
+              if (fb.isPreview) {
+                showToast(
+                  'Server alternatif sibuk — versi ini hanya tersedia Preview 30 detik.',
+                  'info',
+                  5000
+                );
+              } else {
+                showToast(
+                  `Memutar versi Full MP3 dari Audius: ${fb.track.title}`,
+                  'success',
+                  3800
+                );
+              }
+              return loadAndPlay(fb.track, { forceRefresh: false, record: true });
+            }
           }
+        } else if (recoveryRef.current.key === key && recoveryRef.current.attempts < 1) {
+          recoveryRef.current.attempts += 1;
+          showToast('Mencoba server Audius cadangan...', 'info', 2200);
+          return loadAndPlay(track, { forceRefresh: true, record });
         }
 
         setIsLoading(false);
         setIsPlaying(false);
         updateMediaSessionPlaybackState(false);
-        showToast('Semua sumber audio sedang sibuk untuk lagu ini. Coba lagu lain.', 'error', 4500);
+        showToast('Semua sumber audio sedang sibuk untuk lagu ini. Coba lagu Full MP3 lain.', 'error', 4200);
       }
     },
     [prefetchNext, recordHistory, showToast]
@@ -171,19 +199,20 @@ export function PlayerProvider({ children }) {
         const idx = newQueue.findIndex((t) => getTrackKey(t) === targetKey);
         setQueueIndex(idx >= 0 ? idx : 0);
       } else {
-        const existingIdx = queue.findIndex((t) => getTrackKey(t) === targetKey);
-        if (existingIdx >= 0) {
-          setQueueIndex(existingIdx);
-        } else {
-          const nextQueue = [track, ...queue];
-          setQueue(nextQueue);
+        setQueue((prev) => {
+          const existingIdx = prev.findIndex((t) => getTrackKey(t) === targetKey);
+          if (existingIdx >= 0) {
+            setQueueIndex(existingIdx);
+            return prev;
+          }
           setQueueIndex(0);
-        }
+          return [track, ...prev];
+        });
       }
 
       loadAndPlay(track);
     },
-    [loadAndPlay, queue]
+    [loadAndPlay]
   );
 
   const togglePlay = useCallback(async () => {
@@ -229,9 +258,8 @@ export function PlayerProvider({ children }) {
       }
       nextIdx = rand;
     } else if (nextIdx >= list.length) {
-      if (rep === 'all') {
-        nextIdx = 0;
-      } else {
+      if (rep === 'all') nextIdx = 0;
+      else {
         setIsPlaying(false);
         updateMediaSessionPlaybackState(false);
         return;
@@ -266,11 +294,14 @@ export function PlayerProvider({ children }) {
     updateMediaSessionPosition({ duration: max, position: safe });
   }, []);
 
-  const setVolume = useCallback((val) => {
-    const v = Math.max(0, Math.min(1, Number(val)));
-    setVolumeState(v);
-    if (v > 0 && isMuted) setIsMuted(false);
-  }, [isMuted]);
+  const setVolume = useCallback(
+    (val) => {
+      const v = Math.max(0, Math.min(1, Number(val)));
+      setVolumeState(v);
+      if (v > 0 && isMuted) setIsMuted(false);
+    },
+    [isMuted]
+  );
 
   const toggleMute = useCallback(() => setIsMuted((prev) => !prev), []);
   const toggleShuffle = useCallback(() => setShuffle((prev) => !prev), []);
@@ -317,11 +348,10 @@ export function PlayerProvider({ children }) {
   const retryCurrentStream = useCallback(() => {
     const active = stateRef.current.currentTrack;
     if (!active) return;
-    showToast('Memuat ulang stream audio...', 'info');
+    showToast('Memuat ulang / ganti server audio...', 'info');
     loadAndPlay(active, { forceRefresh: true, record: false });
   }, [loadAndPlay]);
 
-  // Register Media Session API handlers for iOS Lock Screen / Control Center / AirPods
   useEffect(() => {
     return registerMediaSessionHandlers({
       onPlay: () => {
@@ -333,32 +363,31 @@ export function PlayerProvider({ children }) {
       onPrev: () => playPrev(),
       onNext: () => playNext(),
       onSeekTo: (details) => {
-        if (details && typeof details.seekTime === 'number') {
-          seekTo(details.seekTime);
-        }
+        if (details && typeof details.seekTime === 'number') seekTo(details.seekTime);
       },
       onSeekBackward: (details) => {
-        const step = details?.seekOffset || 10;
-        seekTo((audioRef.current?.currentTime || 0) - step);
+        seekTo((audioRef.current?.currentTime || 0) - (details?.seekOffset || 10));
       },
       onSeekForward: (details) => {
-        const step = details?.seekOffset || 10;
-        seekTo((audioRef.current?.currentTime || 0) + step);
+        seekTo((audioRef.current?.currentTime || 0) + (details?.seekOffset || 10));
       },
     });
   }, [playNext, playPrev, seekTo, togglePlay]);
 
-  // Audio Element event bindings
   const handleTimeUpdate = () => {
     const audio = audioRef.current;
     if (!audio) return;
     setCurrentTime(audio.currentTime || 0);
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       setDuration(audio.duration);
-      updateMediaSessionPosition({
-        duration: audio.duration,
-        position: audio.currentTime,
-      });
+      const now = Date.now();
+      if (now - lastMediaSyncRef.current > 1000) {
+        lastMediaSyncRef.current = now;
+        updateMediaSessionPosition({
+          duration: audio.duration,
+          position: audio.currentTime,
+        });
+      }
     }
   };
 
@@ -396,46 +425,78 @@ export function PlayerProvider({ children }) {
     } else {
       setIsLoading(false);
       setIsPlaying(false);
-      showToast('Koneksi audio terputus. Coba ketuk ulang atau ganti server.', 'error');
+      showToast('Koneksi audio terputus. Coba ketuk ulang atau pilih lagu Full MP3 lain.', 'error');
     }
   };
 
-  const value = {
-    currentTrack,
-    queue,
-    queueIndex,
-    isPlaying,
-    isLoading,
-    currentTime,
-    duration,
-    volume,
-    isMuted,
-    shuffle,
-    repeat,
-    isNowPlayingOpen,
-    setIsNowPlayingOpen,
-    isQueueOpen,
-    setIsQueueOpen,
-    playTrack,
-    togglePlay,
-    playNext,
-    playPrev,
-    seekTo,
-    setVolume,
-    toggleMute,
-    toggleShuffle,
-    cycleRepeat,
-    addToQueue,
-    removeFromQueue,
-    clearQueue,
-    retryCurrentStream,
-  };
+  // Memoized player actions/state value (does NOT change on every currentTime tick!)
+  const value = useMemo(
+    () => ({
+      currentTrack,
+      queue,
+      queueIndex,
+      isPlaying,
+      isLoading,
+      volume,
+      isMuted,
+      shuffle,
+      repeat,
+      isNowPlayingOpen,
+      setIsNowPlayingOpen,
+      isQueueOpen,
+      setIsQueueOpen,
+      playTrack,
+      togglePlay,
+      playNext,
+      playPrev,
+      seekTo,
+      setVolume,
+      toggleMute,
+      toggleShuffle,
+      cycleRepeat,
+      addToQueue,
+      removeFromQueue,
+      clearQueue,
+      retryCurrentStream,
+    }),
+    [
+      currentTrack,
+      queue,
+      queueIndex,
+      isPlaying,
+      isLoading,
+      volume,
+      isMuted,
+      shuffle,
+      repeat,
+      isNowPlayingOpen,
+      isQueueOpen,
+      playTrack,
+      togglePlay,
+      playNext,
+      playPrev,
+      seekTo,
+      setVolume,
+      toggleMute,
+      toggleShuffle,
+      cycleRepeat,
+      addToQueue,
+      removeFromQueue,
+      clearQueue,
+      retryCurrentStream,
+    ]
+  );
+
+  const progressValue = useMemo(
+    () => ({ currentTime, duration }),
+    [currentTime, duration]
+  );
 
   return (
     <PlayerContext.Provider value={value}>
-      {children}
-      {/* Persistent singleton HTML5 Audio element — never unmounts across SPA navigation.
-          playsInline + x-webkit-airplay ensure iOS Safari background audio compatibility. */}
+      <PlaybackProgressContext.Provider value={progressValue}>
+        {children}
+      </PlaybackProgressContext.Provider>
       <audio
         ref={audioRef}
         playsInline
@@ -466,4 +527,8 @@ export function usePlayer() {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used within PlayerProvider');
   return ctx;
+}
+
+export function usePlaybackProgress() {
+  return useContext(PlaybackProgressContext);
 }

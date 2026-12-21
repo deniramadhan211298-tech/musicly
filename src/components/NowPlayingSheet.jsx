@@ -17,17 +17,16 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress, usePlayer } from '../context/PlayerContext';
 import { formatDuration, getSourceLabel } from '../utils/format';
 import { Artwork } from './Artwork';
 
 export function NowPlayingSheet({ onAddToPlaylist }) {
+  const { currentTime, duration } = usePlaybackProgress();
   const {
     currentTrack,
     isPlaying,
     isLoading,
-    currentTime,
-    duration,
     volume,
     isMuted,
     shuffle,

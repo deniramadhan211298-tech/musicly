@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
-import { getSourceLabel, getTrackKey } from '../utils/format';
+import { getSourceBadgeClass, getSourceLabel, getTrackKey } from '../utils/format';
 import { Artwork } from './Artwork';
 
-export function TrackCard({ track, queue, onPlay }) {
+export const TrackCard = memo(function TrackCard({ track, queue, onPlay }) {
   const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer();
   const isActive = getTrackKey(currentTrack) === getTrackKey(track);
 
@@ -67,10 +67,14 @@ export function TrackCard({ track, queue, onPlay }) {
       </h3>
       <p className="mt-1 line-clamp-1 text-xs text-ink-muted">{track.artist}</p>
       <div className="mt-2 flex items-center justify-between gap-2">
-        <span className="inline-flex items-center rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+        <span
+          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${getSourceBadgeClass(
+            track.source
+          )}`}
+        >
           {getSourceLabel(track.source)}
         </span>
       </div>
     </div>
   );
-}
+});

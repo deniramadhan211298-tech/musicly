@@ -1,17 +1,13 @@
-// Zero-Cost Vercel Serverless Proxy: Hybrid Music Search (Audius + Piped + Invidious)
+// Zero-Cost Vercel Serverless Proxy: Blazing-Fast Full-Track First Search (Audius + Piped Fallback)
 const PIPED_INSTANCES = [
   'https://pipedapi.ducks.party',
-  'https://pipedapi.kavin.rocks',
   'https://api.piped.private.coffee',
-  'https://pipedapi.leptons.xyz',
-  'https://pipedapi.r4fo.com',
+  'https://pipedapi.kavin.rocks',
 ];
 
 const INVIDIOUS_INSTANCES = [
   'https://invidious.f5.si',
   'https://inv.nadeko.net',
-  'https://invidious.nerdvpn.de',
-  'https://yt.artemislena.eu',
 ];
 
 const AUDIUS_HOSTS = [
@@ -19,7 +15,7 @@ const AUDIUS_HOSTS = [
   'https://discoveryprovider.audius.co',
 ];
 
-function withTimeout(ms = 4500) {
+function withTimeout(ms = 3200) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   return { signal: controller.signal, clear: () => clearTimeout(timer) };
@@ -30,54 +26,65 @@ function extractVideoId(url = '') {
   return match ? match[1] : '';
 }
 
-async function searchAudius(query, limit = 15) {
-  for (const host of AUDIUS_HOSTS) {
-    const t = withTimeout(4500);
+function mapAudiusItem(item, host) {
+  return {
+    id: String(item.id),
+    source: 'audius',
+    title: item.title || 'Untitled',
+    artist: item.user?.name || item.user?.handle || 'Unknown Artist',
+    album: item.genre || 'Audius Single',
+    duration: Number(item.duration) || 0,
+    thumbnail:
+      item.artwork?.['480x480'] ||
+      item.artwork?.['1000x1000'] ||
+      item.artwork?.['150x150'] ||
+      '',
+    streamUrl: `${host}/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=Musicly`,
+    streamType: 'audio/mpeg',
+    sourceInstance: host,
+    playCount: Number(item.play_count) || 0,
+  };
+}
+
+// Race all healthy Audius discovery hosts in parallel and take the fastest response
+async function searchAudiusFast(query, limit = 24) {
+  const tasks = AUDIUS_HOSTS.map(async (host) => {
+    const t = withTimeout(3200);
     try {
       const url = `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=Musicly&limit=${limit}`;
       const res = await fetch(url, { signal: t.signal, headers: { Accept: 'application/json' } });
       t.clear();
-      if (!res.ok) continue;
+      if (!res.ok) throw new Error('HTTP_' + res.status);
       const json = await res.json();
-      const items = (json.data || []).filter((item) => item && item.id && item.duration > 0);
-      if (items.length === 0) continue;
+      const items = (json.data || []).filter((item) => item && item.id && Number(item.duration) >= 35);
+      if (items.length === 0) throw new Error('EMPTY');
       return {
         instance: host,
-        tracks: items.map((item) => ({
-          id: String(item.id),
-          source: 'audius',
-          title: item.title || 'Untitled',
-          artist: item.user?.name || item.user?.handle || 'Unknown Artist',
-          album: item.genre || 'Audius Single',
-          duration: Number(item.duration) || 0,
-          thumbnail:
-            item.artwork?.['480x480'] ||
-            item.artwork?.['1000x1000'] ||
-            item.artwork?.['150x150'] ||
-            '',
-          streamUrl: `${host}/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=Musicly`,
-          streamType: 'audio/mpeg',
-          sourceInstance: host,
-        })),
+        tracks: items.map((item) => mapAudiusItem(item, host)),
       };
-    } catch {
+    } catch (err) {
       t.clear();
+      throw err;
     }
+  });
+
+  try {
+    return await Promise.any(tasks);
+  } catch {
+    return { instance: null, tracks: [] };
   }
-  return { instance: null, tracks: [] };
 }
 
-async function searchPiped(query, limit = 15) {
-  for (const host of PIPED_INSTANCES) {
-    const t = withTimeout(4000);
+async function searchPipedFast(query, limit = 10) {
+  const tasks = PIPED_INSTANCES.map(async (host) => {
+    const t = withTimeout(2600);
     try {
       const url = `${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`;
       const res = await fetch(url, { signal: t.signal, headers: { Accept: 'application/json' } });
       t.clear();
-      if (!res.ok) continue;
+      if (!res.ok) throw new Error('HTTP_' + res.status);
       const json = await res.json();
       const raw = (json.items || []).filter((item) => item && item.url && item.type === 'stream');
-      if (raw.length === 0) continue;
       const tracks = raw
         .map((item) => {
           const videoId = extractVideoId(item.url);
@@ -87,7 +94,7 @@ async function searchPiped(query, limit = 15) {
             source: 'piped',
             title: item.title || 'Untitled',
             artist: item.uploaderName || 'Unknown Artist',
-            album: 'Streaming Track',
+            album: 'Server Alternatif',
             duration: Number(item.duration) || 0,
             thumbnail: item.thumbnail || '',
             streamUrl: '',
@@ -97,33 +104,40 @@ async function searchPiped(query, limit = 15) {
         })
         .filter(Boolean)
         .slice(0, limit);
-      if (tracks.length > 0) return { instance: host, tracks };
-    } catch {
+      if (tracks.length === 0) throw new Error('EMPTY');
+      return { instance: host, tracks };
+    } catch (err) {
       t.clear();
+      throw err;
     }
+  });
+
+  try {
+    return await Promise.any(tasks);
+  } catch {
+    return { instance: null, tracks: [] };
   }
-  return { instance: null, tracks: [] };
 }
 
-async function searchInvidious(query, limit = 15) {
-  for (const host of INVIDIOUS_INSTANCES) {
-    const t = withTimeout(4000);
+async function searchInvidiousFast(query, limit = 8) {
+  const tasks = INVIDIOUS_INSTANCES.map(async (host) => {
+    const t = withTimeout(2400);
     try {
       const url = `${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`;
       const res = await fetch(url, { signal: t.signal, headers: { Accept: 'application/json' } });
       t.clear();
-      if (!res.ok) continue;
+      if (!res.ok) throw new Error('HTTP_' + res.status);
       const json = await res.json();
-      if (!Array.isArray(json) || json.length === 0) continue;
+      if (!Array.isArray(json) || json.length === 0) throw new Error('EMPTY');
       const tracks = json
-        .filter((item) => item && item.videoId && item.lengthSeconds > 0 && item.lengthSeconds < 3600)
+        .filter((item) => item && item.videoId && item.lengthSeconds >= 35 && item.lengthSeconds < 3600)
         .slice(0, limit)
         .map((item) => ({
           id: item.videoId,
           source: 'invidious',
           title: item.title || 'Untitled',
           artist: item.author || 'Unknown Artist',
-          album: 'Streaming Track',
+          album: 'Server Alternatif',
           duration: Number(item.lengthSeconds) || 0,
           thumbnail:
             item.videoThumbnails?.find((th) => th.quality === 'medium')?.url ||
@@ -133,61 +147,81 @@ async function searchInvidious(query, limit = 15) {
           streamType: 'audio/mp4',
           sourceInstance: host,
         }));
-      if (tracks.length > 0) return { instance: host, tracks };
-    } catch {
+      if (tracks.length === 0) throw new Error('EMPTY');
+      return { instance: host, tracks };
+    } catch (err) {
       t.clear();
+      throw err;
     }
+  });
+
+  try {
+    return await Promise.any(tasks);
+  } catch {
+    return { instance: null, tracks: [] };
   }
-  return { instance: null, tracks: [] };
 }
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+  res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   const q = String(req.query.q || '').trim();
   const mode = String(req.query.mode || 'hybrid').toLowerCase();
-  const limit = Math.min(30, Math.max(5, Number(req.query.limit) || 18));
+  const limit = Math.min(36, Math.max(5, Number(req.query.limit) || 24));
 
   if (!q) {
     return res.status(400).json({ error: 'Query parameter q is required', tracks: [] });
   }
 
   try {
+    // Full-MP3 only mode (fastest possible path!)
     if (mode === 'audius') {
-      const audius = await searchAudius(q, limit);
+      const audius = await searchAudiusFast(q, limit);
       return res.status(200).json({
         source: audius.instance ? 'audius' : 'none',
-        instance: audius.instance,
+        instances: { audius: audius.instance },
         tracks: audius.tracks,
       });
     }
 
-    // Hybrid parallel fetch: Audius + (Piped or Invidious)
+    // Mainstream alternative mode
+    if (mode === 'piped') {
+      const piped = await searchPipedFast(q, limit);
+      if (piped.tracks.length > 0) {
+        return res.status(200).json({
+          source: 'piped',
+          instances: { mainstream: piped.instance },
+          tracks: piped.tracks,
+        });
+      }
+      const inv = await searchInvidiousFast(q, limit);
+      return res.status(200).json({
+        source: inv.tracks.length > 0 ? 'invidious' : 'none',
+        instances: { mainstream: inv.instance },
+        tracks: inv.tracks,
+      });
+    }
+
+    // Hybrid Full-Track First: race Audius + Piped in parallel, put ALL Audius HQ Full MP3 tracks FIRST!
     const [audiusRes, pipedRes] = await Promise.all([
-      searchAudius(q, Math.ceil(limit * 0.6)),
-      searchPiped(q, Math.ceil(limit * 0.6)),
+      searchAudiusFast(q, Math.max(18, Math.ceil(limit * 0.8))),
+      searchPipedFast(q, Math.max(6, Math.ceil(limit * 0.35))),
     ]);
 
     let mainstreamTracks = pipedRes.tracks;
     let mainstreamInstance = pipedRes.instance;
 
-    if (mainstreamTracks.length === 0) {
-      const invRes = await searchInvidious(q, Math.ceil(limit * 0.6));
+    if (mainstreamTracks.length === 0 && audiusRes.tracks.length < 5) {
+      const invRes = await searchInvidiousFast(q, 8);
       mainstreamTracks = invRes.tracks;
       mainstreamInstance = invRes.instance;
     }
 
-    // Interleave Audius (instant playable) first for zero-friction iOS playback, plus mainstream results
-    const combined = [];
-    const maxLen = Math.max(audiusRes.tracks.length, mainstreamTracks.length);
-    for (let i = 0; i < maxLen; i += 1) {
-      if (audiusRes.tracks[i]) combined.push(audiusRes.tracks[i]);
-      if (mainstreamTracks[i]) combined.push(mainstreamTracks[i]);
-    }
+    const combined = [...audiusRes.tracks, ...mainstreamTracks].slice(0, limit);
 
     return res.status(200).json({
       source: combined.length > 0 ? 'hybrid' : 'none',
@@ -195,7 +229,7 @@ export default async function handler(req, res) {
         audius: audiusRes.instance,
         mainstream: mainstreamInstance,
       },
-      tracks: combined.slice(0, limit),
+      tracks: combined,
     });
   } catch (err) {
     return res.status(502).json({

@@ -4,8 +4,8 @@ export const APP_CONFIG = {
   dbName: 'musicly_db',
   dbVersion: 1,
   stateStorageKey: 'musicly_state_v1',
-  searchDebounceMs: 420,
-  searchCacheTtlMs: 30 * 60 * 1000, // 30 minutes
+  searchDebounceMs: 260,
+  searchCacheTtlMs: 45 * 60 * 1000, // 45 minutes
   streamCacheTtlMs: 2 * 60 * 60 * 1000, // 2 hours
   maxHistoryItems: 100,
   pageSize: 12,
